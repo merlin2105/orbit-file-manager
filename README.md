@@ -22,7 +22,7 @@ Alle Änderungen betreffen die Linux-Version (`linux/`); die Windows-Version ist
 
 ### Sprache & Oberfläche
 - **Deutsche Oberfläche** über eine geschlossene Übersetzungsschicht (`Loc.T` + `de.json`, ~500 Texte), live umschaltbar in den Einstellungen
-- **Dolpin-artiges Sortieren & Gruppieren**: „Ordner zuerst", A–Z / Z–A, Gruppen nach Name/Größe/Datum/Typ/Tags, „Versteckte zuletzt"
+- **Dolphin-artiges Sortieren & Gruppieren**: „Ordner zuerst", A–Z / Z–A, Gruppen nach Name/Größe/Datum/Typ/Tags, „Versteckte zuletzt"
 - **F2 / Klick-zum-Umbenennen** für markierte Elemente, **Entfernen-Taste** legt in den Papierkorb
 - **Neues Orbit-Icon** und eigenes Icon-Pack (`~/.local/share/icons/merlin_new/`)
 - **Seitenleiste anpassbar**: Schriftgröße, Zeilenhöhe, Bereiche ein-/ausblenden, eigene Bereiche, Reihenfolge per Drag & Drop
@@ -40,7 +40,7 @@ Alle Änderungen betreffen die Linux-Version (`linux/`); die Windows-Version ist
 ### Suchen
 - **„Ab hier"-Testsuche**: rekursive Namenssuche ab dem aktuellen Ordner (auch über pCloud-/FUSE-Mounts, wo der Index nicht greift), parallel zur „Überall"-Indexsuche
 - Treffer mit **Icon-Vorschau (40 px)**, **Ordner-Symbol** je Zeile und Button „Im Ordner anzeigen"
-- Enter im Suchfeld startet die Testsuchergebnisse, Hervorhebung der Treffer
+- Enter im Suchfeld startet die Testsuche, Treffer werden hervorgehoben
 
 ### Dateiaktionen
 - **Rückgängig (Strg+Z)** für Verschieben, Umbenennen, Batch-Rename und Papierkorb — Stack der letzten 10 Aktionen, funktioniert auch über Laufwerksgrenzen (zurückkopieren)
