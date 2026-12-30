@@ -399,6 +399,9 @@ public sealed class SettingsWindow : OrbitWindow
         var hidden = Ui.Check(null, S.ShowHidden);
         hidden.Click += (_, _) => main.SetShowHidden(hidden.IsChecked == true);
         p.Children.Add(Ui.SettingRow(Loc.T("Show hidden items"), Loc.T("Shortcut: Ctrl+H"), hidden));
+        var sumFolders = Ui.Check(null, S.SumFolderSizes);
+        sumFolders.Click += (_, _) => main.SetSumFolderSizes(sumFolders.IsChecked == true);
+        p.Children.Add(Ui.SettingRow(Loc.T("Include folder sizes in the selection total"), Loc.T("Adds the recursive size of selected folders to the “N selected · size” total — slow on big folders (pCloud, network)."), sumFolders));
         var restore = Ui.Check(null, S.RestoreTabs);
         restore.Click += (_, _) => { S.RestoreTabs = restore.IsChecked == true; main.SaveSettingsSoon(); };
         p.Children.Add(Ui.SettingRow(Loc.T("Reopen my tabs at startup"), Loc.T("Otherwise Orbit starts in your Home folder."), restore));

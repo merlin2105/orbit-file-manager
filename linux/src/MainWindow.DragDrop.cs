@@ -144,8 +144,10 @@ public partial class MainWindow
     {
         var allowed = allowedEffects ?? e.DragEffects;
         DragDropEffects want;
-        if ((e.KeyModifiers & KeyModifiers.Control) != 0) want = DragDropEffects.Copy;
-        else if ((e.KeyModifiers & KeyModifiers.Shift) != 0) want = DragDropEffects.Move;
+        bool ctrl = (e.KeyModifiers & KeyModifiers.Control) != 0, shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        if (ctrl && shift) want = DragDropEffects.Link;
+        else if (ctrl) want = DragDropEffects.Copy;
+        else if (shift) want = DragDropEffects.Move;
         else if (dzDragging) want = DragDropEffects.Copy;
         else if (IsRemote(target)) want = DragDropEffects.Copy;
         else
@@ -154,9 +156,13 @@ public partial class MainWindow
             bool sameVolume = files.All(f => RecycleBin.MountOf(f) == tm);
             want = sameVolume ? DragDropEffects.Move : DragDropEffects.Copy;
         }
+        // a link only works in a real, local folder
+        if (want == DragDropEffects.Link && (dzDragging || IsRemote(target) || IsTag(target) || Archives.IsArc(target)))
+            want = DragDropEffects.Copy;
         if ((allowed & want) == 0)
             want = (allowed & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy
                  : (allowed & DragDropEffects.Move) != 0 ? DragDropEffects.Move
+                 : (allowed & DragDropEffects.Link) != 0 ? DragDropEffects.Link
                  : DragDropEffects.None;
 
         // Moving things into the folder they're already in, or a folder into itself, does nothing.
@@ -175,8 +181,9 @@ public partial class MainWindow
     {
         allowedEffects = null;
         if (IsRemote(target)) { if (eff != DragDropEffects.None) UploadTo(files, target); return; }
-        if (eff == DragDropEffects.Move) FileOps.Move(files, target, this);
-        else if (eff == DragDropEffects.Copy || eff == DragDropEffects.Link)
+        if (eff == DragDropEffects.Link) FileOps.Link(files, target, this);
+        else if (eff == DragDropEffects.Move) FileOps.Move(files, target, this);
+        else if (eff == DragDropEffects.Copy)
             FileOps.Copy(files, target, this, files.All(f => Same(SafeParent(f), target)));
     }
 
@@ -261,10 +268,10 @@ public partial class MainWindow
             springItem = null;
             return;
         }
-        var verb = eff == DragDropEffects.Move ? "Move" : Loc.T("Copy");
+        var verb = eff == DragDropEffects.Move ? "Move" : eff == DragDropEffects.Link ? Loc.T("Link") : Loc.T("Copy");
         if (IsRemote(target)) verb = "Upload";
         var hold = (keys & (KeyModifiers.Control | KeyModifiers.Shift)) == 0
-            ? (eff == DragDropEffects.Move ? "   ·   hold Ctrl to copy" : "   ·   hold Shift to move")
+            ? (eff == DragDropEffects.Move ? "   ·   " + Loc.T("hold Ctrl to copy, Ctrl+Shift for a link") : "   ·   " + Loc.T("hold Shift to move, Ctrl+Shift for a link"))
             : "";
         if (over != null)
         {

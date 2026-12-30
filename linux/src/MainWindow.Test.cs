@@ -85,6 +85,26 @@ public partial class MainWindow
                             foreach (SearchHit h0 in hs2) { Log($"   hit {h0.Name} | where='{h0.Where}'"); if (--dumpLeft <= 0) break; }
                         }
                         break;
+                    case "zoom":
+                        if (double.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var zv))
+                            SetTileZoom(zv, true);
+                        Log($"  zoom={tileZoom:0.00}");
+                        break;
+                    case "sum":
+                        S.SumFolderSizes = arg == "1" || arg == "on";
+                        UpdateSelText();
+                        Log($"  sum={S.SumFolderSizes}");
+                        break;
+                    case "droplink":
+                        {
+                            var lk = Selected().Select(x => x.FullPath).ToList();
+                            FileOps.Link(lk, arg, this);
+                            Log($"  droplink {lk.Count} -> {arg}");
+                            break;
+                        }
+                    case "status":
+                        Log($"  status='{(SelText.IsVisible ? SelText.Text : "(hidden)")}' info='{InfoName.Text}' rows={InfoRows.Children.Count} hint='{InfoHint.Text}' panel={InfoPanel.IsVisible}");
+                        break;
                     case "findwhere":
                         if (FindResults.SelectedItem is SearchHit fh) OpenHit(fh, true);
                         break;

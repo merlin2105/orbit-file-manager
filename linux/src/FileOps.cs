@@ -29,6 +29,43 @@ public static class FileOps
     public static void Move(IEnumerable<string> src, string dest, Window owner, Action done = null) =>
         Run("Moving", src.ToList(), dest, true, false, owner, done);
 
+    /// <summary>Creates symbolic links for the given items inside <paramref name="dest"/> ("drop as link").</summary>
+    public static void Link(IEnumerable<string> src, string dest, Window owner)
+    {
+        var list = src.ToList();
+        _ = Task.Run(() =>
+        {
+            int made = 0;
+            string error = null;
+            foreach (var s in list)
+            {
+                try
+                {
+                    if (string.IsNullOrEmpty(s)) continue;
+                    var name = Path.GetFileName(s.TrimEnd('/'));
+                    if (name.Length == 0) continue;
+                    var target = Path.Combine(dest, name);
+                    int n = 1;
+                    var stem = Path.GetFileNameWithoutExtension(name);
+                    var ext = Path.GetExtension(name);
+                    while (Exists(target)) target = Path.Combine(dest, $"{stem} ({n++}){ext}");
+                    File.CreateSymbolicLink(target, s);
+                    made++;
+                }
+                catch (Exception ex) { error ??= ex.Message; }
+            }
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (owner is MainWindow mw)
+                {
+                    if (error != null) mw.Toast(Loc.T("Couldn't create the link:") + " " + error);
+                    else if (made > 0) mw.Toast(made == 1 ? Loc.T("Link created") : string.Format(Loc.T("{0} links created"), made.ToString("N0")));
+                }
+                if (error != null) Failed?.Invoke(error);
+            });
+        });
+    }
+
     public static void Delete(IEnumerable<string> src, bool recycle, Window owner, Action done = null)
     {
         var list = src.ToList();

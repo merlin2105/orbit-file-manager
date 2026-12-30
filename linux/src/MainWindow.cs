@@ -6,6 +6,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -122,7 +123,9 @@ public partial class MainWindow : Window
         ApplySectionOrder();
         BuildDetailsHeader();
         ApplyViewVisibility();
+        InitZoom();
         WireEvents();
+        InitInfoPanel();
 
         var paths = new List<string>();
         if (!string.IsNullOrWhiteSpace(startPath))
@@ -475,7 +478,26 @@ public partial class MainWindow : Window
         foreach (var p in S.Recent.Take(6))
             Recent.Add(new SideItem { Name = Display(p), Glyph = "", Path = p, Kind = "recent" });
         RecentBlock.IsVisible = Recent.Count > 0;
+        RebuildRecentBar();
         MarkActive();
+    }
+
+    /// <summary>The five most recent folders as small pills on the right of the command bar (quick context switch).</summary>
+    void RebuildRecentBar()
+    {
+        if (RecentBar == null) return;
+        RecentBar.Children.Clear();
+        foreach (var p in S.Recent)
+        {
+            if (RecentBar.Children.Count >= 5) break;
+            if (IsTag(p) || Archives.IsArc(p) || IsRemote(p) || Same(p, current?.Path)) continue;
+            if (!Directory.Exists(p)) continue;
+            var path = p;
+            var b = new Button { Classes = { "crumb" }, Content = Display(path), Tag = path };
+            ToolTip.SetTip(b, path);
+            b.Click += (_, _) => Navigate(path);
+            RecentBar.Children.Add(b);
+        }
     }
 
     void RebuildTags()
@@ -1079,13 +1101,51 @@ public partial class MainWindow : Window
     void UpdateSelText()
     {
         UpdateCommandBar();
+        UpdateInfoPanel();
+        selCts?.Cancel();
         var sel = ActiveList.SelectedItems;
         int n = sel?.Count ?? 0;
         if (n == 0) { SelText.IsVisible = false; return; }
         long size = 0;
-        foreach (FileItem f in sel) if (!f.IsDir) size += f.Size;
-        SelText.Text = (n == 1 ? "1 selected" : $"{n:N0} selected") + (size > 0 ? " · " + Fmt.Size(size) : "");
-        SelText.IsVisible = true;
+        var folders = new List<string>();
+        foreach (FileItem f in sel)
+        {
+            if (f.IsDir) { if (!f.IsGroupHeader && !f.InArchive && !f.IsRemote && !IsTag(f.FullPath) && Directory.Exists(f.FullPath)) folders.Add(f.FullPath); }
+            else size += f.Size;
+        }
+        string label = n == 1 ? Loc.T("1 selected") : string.Format(Loc.T("{0} selected"), n.ToString("N0"));
+        if (folders.Count > 0 && S.SumFolderSizes)
+        {
+            // folder sizes are walked in the background; "…" marks the pending total
+            SelText.Text = label + (size > 0 ? " · " + Fmt.Size(size) : "") + " · …";
+            SelText.IsVisible = true;
+            var cts = selCts = new CancellationTokenSource();
+            var token = cts.Token;
+            long filesOnly = size;
+            _ = Task.Run(() =>
+            {
+                long total = filesOnly;
+                try
+                {
+                    foreach (var p in folders)
+                    {
+                        if (token.IsCancellationRequested) return;
+                        total += ScanFolder(p, token, 0).bytes;
+                    }
+                }
+                catch (OperationCanceledException) { return; }
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (token.IsCancellationRequested) return;
+                    SelText.Text = label + (total > 0 ? " · " + Fmt.Size(total) : "");
+                });
+            });
+        }
+        else
+        {
+            SelText.Text = label + (size > 0 ? " · " + Fmt.Size(size) : "");
+            SelText.IsVisible = true;
+        }
     }
 
     void List_SelectionChanged(object sender, SelectionChangedEventArgs e)

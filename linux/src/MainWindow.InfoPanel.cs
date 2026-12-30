@@ -1,0 +1,374 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.IO.Enumeration;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+
+namespace Orbit;
+
+/// <summary>Dolphin-style tile zoom ("Vergrößerung") and the right-hand information panel (F11).</summary>
+public partial class MainWindow
+{
+    // ======================= tile zoom =======================
+    double tileZoom = 1, tileW = 118, tileH = 126;
+    bool zoomSync;
+
+    void InitZoom()
+    {
+        tileZoom = Math.Clamp(S.IconZoom <= 0 ? 1 : S.IconZoom, 0.6, 2.0);
+        zoomSync = true;
+        ZoomSlider.Value = tileZoom;
+        zoomSync = false;
+        ZoomSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property?.Name == "Value" && !zoomSync) SetTileZoom(ZoomSlider.Value, true);
+        };
+        ApplyTileZoom();
+        // the wrap panel is created with the template — re-apply when it shows up
+        GridList.LayoutUpdated += (_, _) =>
+        {
+            if (GridList.ItemsPanelRoot is VirtualizingWrapPanel vp && Math.Abs(vp.ItemWidth - tileW) > 0.5)
+            {
+                vp.ItemWidth = tileW;
+                vp.ItemHeight = tileH;
+            }
+        };
+        ApplyZoomVisibility();
+    }
+
+    /// <summary>Translates the zoom factor into tile/icon/font sizes (1.0 = the shipped 118×126 tile with a 64 px icon).</summary>
+    void ApplyTileZoom()
+    {
+        double z = tileZoom;
+        double icon = Math.Round(64 * z);
+        double font = Math.Round(12.5 * (0.9 + 0.1 * z) * 2) / 2;
+        double line = Math.Round(font * 1.36);
+        tileW = Math.Max(96, Math.Round(icon * 1.844));
+        tileH = icon + 6 + 2 * line + 22;
+        var res = Application.Current!.Resources;
+        res["TileIconSize"] = icon;
+        res["TileNameFont"] = font;
+        res["TileLineHeight"] = line;
+        if (GridList.ItemsPanelRoot is VirtualizingWrapPanel vp)
+        {
+            vp.ItemWidth = tileW;
+            vp.ItemHeight = tileH;
+        }
+        GridList.InvalidateMeasure();
+    }
+
+    void SetTileZoom(double z, bool save)
+    {
+        z = Math.Clamp(Math.Round(z, 3), 0.6, 2.0);
+        if (Math.Abs(z - tileZoom) < 0.001) return;
+        tileZoom = z;
+        zoomSync = true;
+        ZoomSlider.Value = z;
+        zoomSync = false;
+        ApplyTileZoom();
+        if (save) { S.IconZoom = z; SaveSoon(); }
+    }
+
+    void GridList_ZoomWheel(object sender, PointerWheelEventArgs e)
+    {
+        if ((e.KeyModifiers & KeyModifiers.Control) == 0) return;
+        e.Handled = true;
+        SetTileZoom(tileZoom + (e.Delta.Y > 0 ? 0.05 : -0.05), true);
+    }
+
+    void ApplyZoomVisibility()
+    {
+        if (ZoomBox != null) ZoomBox.IsVisible = S.ViewMode == "grid";
+    }
+
+    // ======================= information panel =======================
+    bool infoOpen;
+    CancellationTokenSource infoCts, selCts;
+
+    void InitInfoPanel()
+    {
+        if (S.InfoPanel) { infoOpen = true; InfoPanel.IsVisible = true; }
+        UpdateInfoPanel();
+    }
+
+    void ToggleInfoPanel() => SetInfoPanel(!infoOpen);
+
+    void InfoPanelClose_Click(object sender, RoutedEventArgs e) => SetInfoPanel(false);
+
+    internal void SetSumFolderSizes(bool on)
+    {
+        S.SumFolderSizes = on;
+        SaveSoon();
+        UpdateSelText();
+    }
+
+    internal void SetInfoPanel(bool open)
+    {
+        infoOpen = open;
+        InfoPanel.IsVisible = open;
+        S.InfoPanel = open;
+        SaveSoon();
+        UpdateInfoPanel();
+    }
+
+    void AddInfoRow(string label, string value, bool mono = false)
+    {
+        if (string.IsNullOrEmpty(value)) return;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0) };
+        var lab = new TextBlock
+        {
+            Text = label, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Top,
+            Foreground = Application.Current!.TryFindResource("MutedBrush", out var mb) ? mb as IBrush : null
+        };
+        var val = new TextBlock { Text = value, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10, 0, 0, 0) };
+        if (mono) val.FontFamily = new FontFamily("monospace");
+        Grid.SetColumn(val, 1);
+        grid.Children.Add(lab);
+        grid.Children.Add(val);
+        InfoRows.Children.Add(grid);
+    }
+
+    void UpdateInfoPanel()
+    {
+        if (!infoOpen) return;
+        infoCts?.Cancel();
+        var cts = infoCts = new CancellationTokenSource();
+        InfoRows.Children.Clear();
+        InfoImage.Source = null;
+        InfoHint.IsVisible = false;
+        InfoHint.Text = "";
+        var sel = Selected();
+        if (sel.Count == 0)
+        {
+            InfoName.Text = Loc.T("Nothing selected");
+            InfoHint.Text = Loc.T("Select a file or folder to see its details here.");
+            InfoHint.IsVisible = true;
+            return;
+        }
+        if (sel.Count > 1)
+        {
+            InfoName.Text = string.Format(Loc.T("{0} selected"), sel.Count.ToString("N0"));
+            long total = 0, folders = 0;
+            foreach (var f in sel) { if (f.IsDir) folders++; else total += f.Size; }
+            AddInfoRow(Loc.T("Folders"), folders.ToString("N0"));
+            AddInfoRow(Loc.T("Files"), (sel.Count - folders).ToString("N0"));
+            AddInfoRow(Loc.T("Size"), total > 0 ? Fmt.Size(total) : "");
+            return;
+        }
+        var it = sel[0];
+        InfoName.Text = it.Name;
+        var kind = it.IsDir ? Loc.T("Folder") : (string.IsNullOrWhiteSpace(it.TypeName) ? Loc.T("File") : it.TypeName);
+        AddInfoRow(Loc.T("Kind"), kind);
+        if (!it.IsDir) AddInfoRow(Loc.T("Size"), Fmt.Size(it.Size));
+        if (it.Modified.Year > 1700) AddInfoRow(Loc.T("Modified"), it.Modified.ToString("g", CultureInfo.CurrentCulture));
+        try
+        {
+            var parent = Path.GetDirectoryName(it.FullPath);
+            if (!string.IsNullOrEmpty(parent)) AddInfoRow(Loc.T("Location"), parent);
+        }
+        catch { }
+        _ = LoadInfoDetails(it, cts.Token);
+    }
+
+    async Task LoadInfoDetails(FileItem f, CancellationToken ct)
+    {
+        try
+        {
+            if (f.IsDir)
+            {
+                if (!Directory.Exists(f.FullPath)) { InfoImage.Source = f.LargeIcon; return; }
+                InfoHint.Text = Loc.T("Counting files and size…");
+                InfoHint.IsVisible = true;
+                var scan = await Task.Run(() => ScanFolder(f.FullPath, ct, 5000), ct);
+                if (ct.IsCancellationRequested) return;
+                InfoImage.Source = f.LargeIcon;
+                AddInfoRow(Loc.T("Folders"), scan.dirs.ToString("N0"));
+                AddInfoRow(Loc.T("Files"), scan.files.ToString("N0"));
+                AddInfoRow(Loc.T("Size"), Fmt.Size(scan.bytes));
+                InfoHint.Text = Loc.T("Stopped after 5 s — the numbers are partial.");
+                InfoHint.IsVisible = !scan.complete;
+                return;
+            }
+            var extra = await Task.Run(() => BuildExtra(f, ct), ct);
+            if (ct.IsCancellationRequested) return;
+            foreach (var (label, value) in extra.Rows) AddInfoRow(label, value);
+            InfoImage.Source = (IImage)extra.Bitmap ?? f.LargeIcon;
+            if (!string.IsNullOrEmpty(extra.Hint)) { InfoHint.Text = extra.Hint; InfoHint.IsVisible = true; }
+        }
+        catch (OperationCanceledException) { }
+        catch { }
+    }
+
+    sealed class InfoExtra
+    {
+        public List<(string label, string value)> Rows = new();
+        public Bitmap Bitmap;
+        public string Hint = "";
+    }
+
+    InfoExtra BuildExtra(FileItem f, CancellationToken ct)
+    {
+        var ex = new InfoExtra();
+        var path = f.FullPath;
+        string mime = "";
+        try { mime = Mime.ForName(path) ?? ""; } catch { }
+        if (!File.Exists(path)) return ex;
+        if (mime.StartsWith("image/", StringComparison.Ordinal))
+        {
+            var (w, h) = Orbit.Render.Dimensions(path);
+            if (w > 0) ex.Rows.Add((Loc.T("Dimensions"), $"{w} × {h}"));
+            if (w * (long)h > 40_000_000L)
+                ex.Rows.Add((Loc.T("Megapixels"), ((w * (long)h) / 1_000_000.0).ToString("0.0", CultureInfo.CurrentCulture) + " MP"));
+            ct.ThrowIfCancellationRequested();
+            foreach (var (label, value) in ReadExif(path)) ex.Rows.Add((label, value));
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                ex.Bitmap = Orbit.Render.Fit(fs, 560) ?? new Bitmap(fs);
+            }
+            catch { }
+            return ex;
+        }
+        if (mime.StartsWith("video/", StringComparison.Ordinal) || mime.StartsWith("audio/", StringComparison.Ordinal))
+        {
+            var (w, h, dur) = ProbeMedia(path);
+            if (w > 0) ex.Rows.Add((Loc.T("Resolution"), $"{w} × {h}"));
+            if (dur > 0) ex.Rows.Add((Loc.T("Duration"), FormatDuration(dur)));
+            return ex;
+        }
+        return ex;
+    }
+
+    static string FormatDuration(double seconds)
+    {
+        var t = TimeSpan.FromSeconds(Math.Round(seconds));
+        return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
+    }
+
+    /// <summary>Width, height and duration of a video/audio file via ffprobe (0 when unknown).</summary>
+    static (int w, int h, double dur) ProbeMedia(string path)
+    {
+        int w = 0, h = 0;
+        double dur = 0;
+        try
+        {
+            var exe = IconService.Which("ffprobe");
+            if (exe == null) return (0, 0, 0);
+            var bytes = IconService.RunBytes(exe, new[]
+            {
+                "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height:format=duration",
+                "-of", "default=noprint_wrappers=1", path
+            }, 6000);
+            if (bytes == null) return (0, 0, 0);
+            foreach (var line in System.Text.Encoding.UTF8.GetString(bytes).Split('\n'))
+            {
+                var i = line.IndexOf('=');
+                if (i <= 0) continue;
+                var k = line[..i].Trim();
+                var v = line[(i + 1)..].Trim();
+                if (k == "width") int.TryParse(v, out w);
+                else if (k == "height") int.TryParse(v, out h);
+                else if (k == "duration") double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out dur);
+            }
+        }
+        catch { }
+        return (w, h, dur);
+    }
+
+    /// <summary>Camera and exposure data from the picture's EXIF block, read with ImageMagick.</summary>
+    static IEnumerable<(string label, string value)> ReadExif(string path)
+    {
+        string raw = null;
+        try
+        {
+            var magic = IconService.Which("magick");
+            var bytes = magic != null
+                ? IconService.RunBytes(magic, new[]
+                {
+                    "identify", "-format",
+                    "%[EXIF:Make]|%[EXIF:Model]|%[EXIF:DateTimeOriginal]|%[EXIF:FNumber]|%[EXIF:ExposureTime]|%[EXIF:ISOSpeedRatings]|%[EXIF:FocalLength]",
+                    path + "[0]"
+                }, 5000)
+                : null;
+            if (bytes == null || bytes.Length == 0) yield break;
+            raw = System.Text.Encoding.UTF8.GetString(bytes).Trim();
+        }
+        catch { yield break; }
+        var parts = raw.Split('|');
+        string P(int i) => i < parts.Length ? parts[i].Trim() : "";
+        var make = P(0);
+        var model = P(1);
+        var camera = (make.Length > 0 && model.StartsWith(make, StringComparison.OrdinalIgnoreCase)) ? model : (make + " " + model).Trim();
+        if (camera.Length > 0) yield return (Loc.T("Camera"), camera);
+        var taken = P(2);
+        if (taken.Length > 0)
+        {
+            taken = taken.Replace(':', '-').Replace(" ", " ").Trim();
+            yield return (Loc.T("Taken"), taken);
+        }
+        var lens = new List<string>();
+        var focal = P(6);
+        if (focal.Length > 0) lens.Add(focal + " mm");
+        var fnum = P(3);
+        if (fnum.Length > 0) lens.Add("f/" + fnum);
+        var exp = P(4);
+        if (exp.Length > 0) lens.Add(exp.Contains('/') ? exp + " s" : exp + " s");
+        var iso = P(5);
+        if (iso.Length > 0) lens.Add("ISO " + iso);
+        if (lens.Count > 0) yield return (Loc.T("Exposure"), string.Join("  ·  ", lens));
+    }
+
+    /// <summary>Recursive file/folder count and byte sum; budgetMs stops early (complete=false) so remote trees stay bearable.</summary>
+    internal static (long dirs, long files, long bytes, bool complete) ScanFolder(string root, CancellationToken ct, int budgetMs)
+    {
+        long dirs = 0, files = 0, bytes = 0;
+        bool complete = true;
+        var opts = new EnumerationOptions
+        {
+            IgnoreInaccessible = true, RecurseSubdirectories = false, AttributesToSkip = 0,
+            ReturnSpecialDirectories = false, BufferSize = 64 * 1024
+        };
+        var sw = Stopwatch.StartNew();
+        var stack = new Stack<string>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (budgetMs > 0 && sw.ElapsedMilliseconds > budgetMs) { complete = false; break; }
+            var dir = stack.Pop();
+            FileSystemEnumerable<(string name, bool isDir, bool link, long len)> en;
+            try
+            {
+                en = new FileSystemEnumerable<(string, bool, bool, long)>(dir,
+                    (ref FileSystemEntry e) => (e.FileName.ToString(), e.IsDirectory,
+                        e.IsDirectory && (e.Attributes & FileAttributes.ReparsePoint) != 0,
+                        e.IsDirectory ? 0 : e.Length), opts);
+            }
+            catch { continue; }
+            try
+            {
+                foreach (var (name, isDir, link, len) in en)
+                {
+                    if (isDir) { dirs++; if (!link) stack.Push(Path.Combine(dir, name)); }
+                    else { files++; bytes += len; }
+                }
+            }
+            catch { }
+        }
+        return (dirs, files, bytes, complete);
+    }
+}

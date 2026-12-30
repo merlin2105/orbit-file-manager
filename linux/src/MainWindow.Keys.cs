@@ -40,6 +40,7 @@ public partial class MainWindow
         new("columnsView", Loc.T("View"), Loc.T("Columns view"), "Ctrl+Shift+D3", KeyScope.Anywhere),
         new("treeView", Loc.T("View"), Loc.T("Tree view"), "Ctrl+Shift+D4", KeyScope.Anywhere),
         new("split", Loc.T("View"), Loc.T("Split view"), "Ctrl+Oem5", KeyScope.Anywhere),
+        new("info", Loc.T("View"), Loc.T("Information panel"), "F11", KeyScope.Anywhere),
 
         new("newFolder", Loc.T("Files"), "New folder", "Ctrl+Shift+N", KeyScope.Anywhere),
         new("rename", Loc.T("Files"), Loc.T("Rename"), "F2", KeyScope.InFileList),
@@ -66,6 +67,7 @@ public partial class MainWindow
         ["find"] = OpenFind,
         ["settings"] = () => OpenSettings(null),
         ["preview"] = TogglePreview,
+        ["info"] = ToggleInfoPanel,
         ["properties"] = ShowProperties,
         ["newTab"] = () => AddTab(IsTag(current?.Path) ? Home : current?.Path ?? Home, true),
         ["closeTab"] = () => CloseTab(current),

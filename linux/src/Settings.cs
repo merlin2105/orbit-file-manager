@@ -21,6 +21,12 @@ public sealed class AppSettings
     public List<string> OpenTabs { get; set; } = new();
     public int ActiveTab { get; set; }
     public bool ShowHidden { get; set; }
+    /// <summary>Tile zoom of the grid view, 0.6–2.0 (1.0 = the shipped 118×126 tiles with 64 px icons).</summary>
+    public double IconZoom { get; set; } = 1.0;
+    /// <summary>Right-hand information panel (F11).</summary>
+    public bool InfoPanel { get; set; }
+    /// <summary>Add the recursive size of the selected folders to the "N selected · size" total.</summary>
+    public bool SumFolderSizes { get; set; }
     public string ViewMode { get; set; } = "grid";
     public string SortBy { get; set; } = "name";
     public bool SortDesc { get; set; }
@@ -151,6 +157,7 @@ public sealed class AppSettings
         if (SidebarWidth < 180 || SidebarWidth > 480 || double.IsNaN(SidebarWidth)) SidebarWidth = 250;
         if (double.IsNaN(SidebarFontSize) || SidebarFontSize < 9 || SidebarFontSize > 22) SidebarFontSize = 13.5;
         if (double.IsNaN(SidebarRowHeight) || SidebarRowHeight < 22 || SidebarRowHeight > 64) SidebarRowHeight = 34;
+        if (double.IsNaN(IconZoom) || IconZoom < 0.6 || IconZoom > 2) IconZoom = 1.0;
         if (Columns == null || Columns.Length != 4) Columns = new double[] { 400, 170, 170, 100 };
     }
 

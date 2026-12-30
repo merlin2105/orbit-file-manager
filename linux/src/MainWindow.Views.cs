@@ -47,6 +47,7 @@ public partial class MainWindow
         TreeHost.IsVisible = m == "tree";
         ColumnsHost.IsVisible = m == "columns";
         ViewBtn.Content = ViewGlyph(m);
+        ApplyZoomVisibility();
         ToolTip.SetTip(ViewBtn, $"View: {ViewModes.First(v => v.Id == m).Label} — click to switch");
     }
 

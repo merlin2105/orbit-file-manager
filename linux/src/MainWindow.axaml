@@ -231,6 +231,7 @@
 
           <!-- Command bar -->
           <Border Grid.Row="2" Margin="12,0,12,6" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,6" ClipToBounds="True">
+            <Grid ColumnDefinitions="Auto,*">
             <StackPanel Orientation="Horizontal">
               <Button x:Name="CmdNew" Classes="cmd" Click="CmdNew_Click" ToolTip.Tip="{local:Tr 'Create a new folder or file'}">
                 <StackPanel Orientation="Horizontal">
@@ -272,10 +273,12 @@
               <Border Classes="cmdSep"/>
               <Button x:Name="CmdMore" Classes="cmd cmdIcon" Content="&#xE712;" ToolTip.Tip="{local:Tr 'More options'}" Click="CmdMore_Click"/>
             </StackPanel>
+            <StackPanel x:Name="RecentBar" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="4"/>
+            </Grid>
           </Border>
 
           <!-- Content -->
-          <Grid x:Name="ContentHost" Grid.Row="3" Background="Transparent" DragDrop.AllowDrop="True">
+          <Grid x:Name="ContentHost" Grid.Row="3" Background="Transparent" DragDrop.AllowDrop="True" ColumnDefinitions="*,Auto">
             <ListBox x:Name="GridList" Classes="flat tiles hoverBorder" Padding="4,0" SelectionMode="Multiple" IsTextSearchEnabled="True">
               <ListBox.ItemsPanel>
                 <ItemsPanelTemplate><local:VirtualizingWrapPanel ItemWidth="118" ItemHeight="126"/></ItemsPanelTemplate>
@@ -283,9 +286,9 @@
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="local:FileItem">
                   <Panel>
-                    <Grid IsVisible="{Binding IsFile}" RowDefinitions="70,*" Opacity="{Binding ItemOpacity}" ToolTip.Tip="{Binding Tip}" ToolTip.ShowDelay="1000">
-                      <Image Source="{Binding LargeIcon}" Width="64" Height="64" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality"
-                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Grid IsVisible="{Binding IsFile}" RowDefinitions="Auto,*" Opacity="{Binding ItemOpacity}" ToolTip.Tip="{Binding Tip}" ToolTip.ShowDelay="1000">
+                      <Image Source="{Binding LargeIcon}" Width="{DynamicResource TileIconSize}" Height="{DynamicResource TileIconSize}" Margin="0,3,0,3"
+                             Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       <ItemsControl ItemsSource="{Binding TagBrushes}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,2,0" IsHitTestVisible="False">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
@@ -293,7 +296,7 @@
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
                       <TextBlock Grid.Row="1" Text="{Binding Name}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2"
-                                 TextAlignment="Center" Margin="2,2,2,0" LineHeight="17" IsVisible="{Binding NameVisible}"/>
+                                 TextAlignment="Center" Margin="2,2,2,0" FontSize="{DynamicResource TileNameFont}" LineHeight="{DynamicResource TileLineHeight}" IsVisible="{Binding NameVisible}"/>
                       <TextBox Grid.Row="1" Classes="field rename" Text="{Binding EditName, Mode=TwoWay}" IsVisible="{Binding IsRenaming}"
                                TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Top" AcceptsReturn="False"/>
                     </Grid>
@@ -420,6 +423,27 @@
                     IsVisible="False" IsHitTestVisible="False">
               <TextBlock x:Name="ToastText" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" MaxWidth="520"/>
             </Border>
+
+            <!-- Information panel (right dock, F11) -->
+            <Border x:Name="InfoPanel" Grid.Column="1" Width="300" IsVisible="False" Background="{DynamicResource SidebarBg}"
+                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,0,0,0">
+              <Grid RowDefinitions="Auto,*,Auto">
+                <DockPanel Margin="14,8,8,6">
+                  <Button Classes="icon" DockPanel.Dock="Right" Content="&#xE711;" FontSize="11" Click="InfoPanelClose_Click" ToolTip.Tip="{local:Tr 'Close (F11)'}"/>
+                  <TextBlock Text="{local:Tr 'Information'}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
+                </DockPanel>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <StackPanel Margin="14,0,14,12" Spacing="10">
+                    <Border CornerRadius="8" ClipToBounds="True" Background="{DynamicResource PanelBg}" Height="190" IsVisible="True">
+                      <Image x:Name="InfoImage" Stretch="Uniform" Margin="6" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                    </Border>
+                    <TextBlock x:Name="InfoName" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <StackPanel x:Name="InfoRows" Spacing="7"/>
+                  </StackPanel>
+                </ScrollViewer>
+                <TextBlock x:Name="InfoHint" Grid.Row="2" Margin="14,0,14,10" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" IsVisible="False"/>
+              </Grid>
+            </Border>
           </Grid>
 
           <!-- Split pane (second folder side by side) -->
@@ -471,6 +495,12 @@
 
             <Border Classes="pill" HorizontalAlignment="Right">
               <StackPanel Orientation="Horizontal">
+                <StackPanel x:Name="ZoomBox" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,2,0">
+                  <TextBlock Text="{local:Tr 'Zoom'}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" FontSize="12"/>
+                  <Slider x:Name="ZoomSlider" Width="92" Margin="6,0,2,0" Minimum="0.6" Maximum="2" SmallChange="0.05" LargeChange="0.1"
+                          Value="1" VerticalAlignment="Center" IsSnapToTickEnabled="False"
+                          ToolTip.Tip="{local:Tr 'Tile size (Ctrl + mouse wheel)'}"/>
+                </StackPanel>
                 <TextBlock x:Name="SelText" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="10,0,6,0" IsVisible="False"/>
                 <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="10,0,6,0" ToolTip.Tip="{local:Tr 'Folders'}"/>
                 <TextBlock x:Name="FolderCount" Text="0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
