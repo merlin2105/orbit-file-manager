@@ -313,6 +313,9 @@ public sealed class SideItem : ObservableObject
     public bool HasGlyph => TagBrush == null;
     public bool IsTagItem => TagBrush != null;
     public bool ShowUsage { get; set; }
+    /// <summary>Usage bar colour hints: 85–95 % full and nearly full (95 %+).</summary>
+    public bool UsageWarn { get; set; }
+    public bool UsageCrit { get; set; }
     public string Tip => ToolTipText ?? Path;
 
     public string Detail { get => detail; set { detail = value; OnChanged(); } }

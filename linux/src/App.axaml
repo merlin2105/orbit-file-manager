@@ -313,8 +313,8 @@
 
     <!-- drive usage bar -->
     <Style Selector="ProgressBar.usage">
-      <Setter Property="Height" Value="3"/>
-      <Setter Property="MinHeight" Value="3"/>
+      <Setter Property="Height" Value="4"/>
+      <Setter Property="MinHeight" Value="4"/>
       <Setter Property="Minimum" Value="0"/>
       <Setter Property="Maximum" Value="1"/>
       <Setter Property="IsHitTestVisible" Value="False"/>
@@ -326,6 +326,12 @@
           </Grid>
         </ControlTemplate>
       </Setter>
+    </Style>
+    <Style Selector="ProgressBar.usage.warn /template/ Border#PART_Indicator">
+      <Setter Property="Background" Value="#E5A000"/>
+    </Style>
+    <Style Selector="ProgressBar.usage.crit /template/ Border#PART_Indicator">
+      <Setter Property="Background" Value="#E5484D"/>
     </Style>
 
     <!-- flat lists -->

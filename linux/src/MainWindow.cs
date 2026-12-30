@@ -553,7 +553,11 @@ public partial class MainWindow : Window
             {
                 if (Drives[i].Kind == "unmounted") { Drives[i].Detail = Fmt.Size(list[i].Total); continue; }
                 Drives[i].Detail = Fmt.Size(list[i].Free) + " " + Loc.T("free");
-                Drives[i].Usage = list[i].Total > 0 ? 1.0 - (double)list[i].Free / list[i].Total : 0;
+                double used = list[i].Total > 0 ? 1.0 - (double)list[i].Free / list[i].Total : 0;
+                Drives[i].Usage = used;
+                Drives[i].UsageWarn = used >= 0.85 && used < 0.95;
+                Drives[i].UsageCrit = used >= 0.95;
+                Drives[i].ToolTipText = $"{list[i].Name} — {string.Format(Loc.T("{0} of {1} used"), Fmt.Size(Math.Max(0, list[i].Total - list[i].Free)), Fmt.Size(list[i].Total))} ({used * 100:0} %) · {Fmt.Size(list[i].Free)} {Loc.T("free")}";
             }
         }
         catch { }

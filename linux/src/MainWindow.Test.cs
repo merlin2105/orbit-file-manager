@@ -102,6 +102,24 @@ public partial class MainWindow
                             Log($"  droplink {lk.Count} -> {arg}");
                             break;
                         }
+                    case "svclist":
+                        {
+                            var ps = Selected().Where(f => !f.IsRemote && !f.InArchive && !f.IsRecycled).Select(f => f.FullPath).ToList();
+                            var acts = ServiceMenus.For(ps);
+                            Log($"  svclist {ps.Count} paths -> {acts.Count} actions");
+                            foreach (var a in acts) Log($"    svc '{a.Label}' exec='{a.Exec}' file={System.IO.Path.GetFileName(a.File)}");
+                            break;
+                        }
+                    case "svcrun":
+                        {
+                            var ps = Selected().Where(f => !f.IsRemote && !f.InArchive && !f.IsRecycled).Select(f => f.FullPath).ToList();
+                            var acts = ServiceMenus.For(ps);
+                            var hit = int.TryParse(arg, out var idx) && idx >= 0 && idx < acts.Count ? acts[idx]
+                                : acts.FirstOrDefault(x => x.Label.Contains(arg, StringComparison.OrdinalIgnoreCase));
+                            if (hit != null) Log($"  svcrun '{hit.Label}' err='{ServiceMenus.Run(hit, ps)}'");
+                            else Log("  svcrun: no such action");
+                            break;
+                        }
                     case "undo":
                         UndoLastAction();
                         Log($"  undo -> toast='{ToastText.Text}' left={UndoStack.Count}");

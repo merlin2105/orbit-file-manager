@@ -513,6 +513,9 @@ public static class Loc
         ["“{0}” already exists"] = "„{0}“ existiert bereits",
         ["Move"] = "Verschieben",
         ["Nothing found in the Trash to restore."] = "Im Papierkorb wurde nichts zum Wiederherstellen gefunden.",
+        ["{0} of {1} used"] = "{0} von {1} belegt",
+        ["Actions"] = "Aktionen",
+        ["The action has no command."] = "Die Aktion hat keinen Befehl.",
     };
 }
 

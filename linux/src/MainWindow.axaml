@@ -29,7 +29,8 @@
               <TextBlock Text="{Binding Badge}" FontFamily="{StaticResource MonoFont}" FontSize="9.5" Foreground="{DynamicResource MutedBrush}"/>
             </Border>
           </StackPanel>
-          <ProgressBar Grid.Row="1" Grid.ColumnSpan="3" Classes="usage" Value="{Binding Usage}" Margin="0,2,0,6" IsVisible="{Binding ShowUsage}"/>
+          <ProgressBar Grid.Row="1" Grid.ColumnSpan="3" Classes="usage" Classes.warn="{Binding UsageWarn}" Classes.crit="{Binding UsageCrit}"
+                       Value="{Binding Usage}" Margin="0,2,0,6" IsVisible="{Binding ShowUsage}"/>
         </Grid>
       </Button>
     </DataTemplate>

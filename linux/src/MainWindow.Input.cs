@@ -1091,6 +1091,7 @@ public partial class MainWindow
             if (allDirs && sel.Count == 1) menu.Items.Add(MI(Loc.T("Open in split view"), "", () => OpenSplit(first.FullPath), "Ctrl+\\"));
             if (sel.Count == 1 && !first.IsDir) menu.Items.Add(MI(Loc.T("Open with…"), "", () => OpenWith(first.FullPath)));
             AddArchiveItemsToMenu(menu, sel);
+            AddServiceMenuItems(menu, sel);
             if (tagView) menu.Items.Add(MI(Loc.T("Show in folder"), "", () => Navigate(SafeParent(first.FullPath), first.FullPath)));
             menu.Items.Add(new Separator());
             menu.Items.Add(MI(Loc.T("Cut"), "", () => CopyToClipboard(true), "Ctrl+X"));
