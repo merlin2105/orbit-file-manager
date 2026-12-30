@@ -14,10 +14,14 @@ public static class Program
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
-            .UsePlatformDetect()
-            .WithInterFont()
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        var b = AppBuilder.Configure<App>().UsePlatformDetect();
+        // Native Wayland gives correct drag-and-drop cursors under KWin (XWayland shows KWin's no-drop glyph).
+        // Escape hatch: ORBIT_USE_X11=1 forces the X11/XWayland backend again.
+        if (Environment.GetEnvironmentVariable("ORBIT_USE_X11") != "1") b = b.UseWaylandWithFallback();
+        return b.WithInterFont()
             .With(new X11PlatformOptions { WmClass = "orbit", EnableIme = true })
             .LogToTrace();
+    }
 }
