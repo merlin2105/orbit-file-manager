@@ -50,13 +50,13 @@ public sealed class LockWindow : OrbitWindow
         }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
 
         fields = new StackPanel();
-        fields.Children.Add(new TextBlock { Text = "Password", Margin = new Thickness(0, 0, 0, 5) }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
+        fields.Children.Add(new TextBlock { Text = Loc.T("Password"), Margin = new Thickness(0, 0, 0, 5) }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
         pwd = Ui.Field();
         pwd.PasswordChar = '•';
         pwd.Brush(TextBox.BackgroundProperty, "PanelBg");
         fields.Children.Add(pwd);
         var confirm = new StackPanel { IsVisible = locking };
-        confirm.Children.Add(new TextBlock { Text = "Type it again", Margin = new Thickness(0, 12, 0, 5) }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
+        confirm.Children.Add(new TextBlock { Text = Loc.T("Type it again"), Margin = new Thickness(0, 12, 0, 5) }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
         pwd2 = Ui.Field();
         pwd2.PasswordChar = '•';
         confirm.Children.Add(pwd2);
@@ -75,7 +75,7 @@ public sealed class LockWindow : OrbitWindow
             g.VerticalAlignment = VerticalAlignment.Top;
             DockPanel.SetDock(g, Dock.Left);
             warn.Children.Add(g);
-            warn.Children.Add(new TextBlock { Text = "Orbit can't recover a forgotten password — nobody can. Empty the Trash afterwards so no unlocked copy is left behind.", TextWrapping = TextWrapping.Wrap, FontSize = 12.5 }
+            warn.Children.Add(new TextBlock { Text = Loc.T("Orbit can't recover a forgotten password — nobody can. Empty the Trash afterwards so no unlocked copy is left behind."), TextWrapping = TextWrapping.Wrap, FontSize = 12.5 }
                 .Brush(TextBlock.ForegroundProperty, "MutedBrush"));
             body.Children.Add(new Border { Margin = new Thickness(0, 16, 0, 0), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10), BorderThickness = new Thickness(1), Child = warn }
                 .Brush(Border.BackgroundProperty, "PanelBg").Brush(Border.BorderBrushProperty, "LineBrush"));
@@ -90,7 +90,7 @@ public sealed class LockWindow : OrbitWindow
         errorText = new TextBlock { Foreground = new SolidColorBrush(Color.Parse("#F38BA8")), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0), IsVisible = false };
         body.Children.Add(errorText);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0), Spacing = 10 };
-        var cancel = Ui.Dlg("Cancel");
+        var cancel = Ui.Dlg(Loc.T("Cancel"));
         cancel.Click += (_, _) => Cancel();
         okBtn = Ui.Dlg(locking ? "Lock" : "Unlock", true);
         okBtn.Click += (_, _) => Ok();
@@ -146,7 +146,7 @@ public sealed class LockWindow : OrbitWindow
         errorText.IsVisible = false;
         busyPanel.IsVisible = true;
         bar.IsIndeterminate = true;
-        busyText.Text = "Preparing the key…";
+        busyText.Text = Loc.T("Preparing the key…");
         var progress = new Progress<FolderLock.Progress>(p =>
         {
             bar.IsIndeterminate = false;
@@ -180,7 +180,7 @@ public sealed class LockWindow : OrbitWindow
 
     void Cancel()
     {
-        if (busy) { cts?.Cancel(); busyText.Text = "Stopping…"; return; }
+        if (busy) { cts?.Cancel(); busyText.Text = Loc.T("Stopping…"); return; }
         Close();
     }
 }

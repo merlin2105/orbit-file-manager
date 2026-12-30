@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
+using Avalonia.Platform;
 
 namespace Orbit;
 
@@ -61,79 +62,22 @@ public partial class MainWindow
 
     void BuildTitleIcon()
     {
-        double k = TitleIcon.Width / 256;
-        var art = new Canvas { Width = 256, Height = 256, RenderTransform = new ScaleTransform(k, k), RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Relative) };
         TitleIcon.Children.Clear();
-        TitleIcon.Children.Add(art);
-
-        // tile: rounded square, mauve → blue, with a soft highlight
-        var tile = new Rectangle
+        try
         {
-            Width = 240, Height = 240, RadiusX = 60, RadiusY = 60,
-            Fill = new LinearGradientBrush
+            using var s = AssetLoader.Open(new Uri("avares://orbit/Assets/orbit.png"));
+            TitleIcon.Children.Add(new Image
             {
-                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-                GradientStops = { new GradientStop(C("#CBA6F7"), 0), new GradientStop(C("#89B4FA"), 1) }
-            }
-        };
-        Canvas.SetLeft(tile, 8); Canvas.SetTop(tile, 8);
-        var shine = new Rectangle
-        {
-            Width = 240, Height = 120, RadiusX = 60, RadiusY = 60,
-            Fill = new LinearGradientBrush
-            {
-                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-                GradientStops = { new GradientStop(C("#FFFFFF", 60), 0), new GradientStop(C("#FFFFFF", 0), 1) }
-            }
-        };
-        Canvas.SetLeft(shine, 8); Canvas.SetTop(shine, 8);
-        art.Children.Add(tile);
-        art.Children.Add(shine);
-
-        Avalonia.Controls.Shapes.Path Ring(string data, int z)
-        {
-            var p = new Avalonia.Controls.Shapes.Path
-            {
-                Data = Geometry.Parse(data), Stroke = new SolidColorBrush(C("#FFFFFF", 235)), StrokeThickness = 18,
-                StrokeLineCap = PenLineCap.Round,
-                RenderTransform = new RotateTransform(RingTilt, Cx, Cy),
-                RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Absolute)
-            };
-            p.ZIndex = z;
-            return p;
+                Width = TitleIcon.Width, Height = TitleIcon.Height,
+                Source = new Avalonia.Media.Imaging.Bitmap(s), Stretch = Stretch.Uniform
+            });
         }
-        string F(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        // far half of the ring (behind the planet) and near half (in front of it)
-        art.Children.Add(Ring($"M {F(Cx - RingRx)},{F(Cy)} A {F(RingRx)},{F(RingRy)} 0 0 1 {F(Cx + RingRx)},{F(Cy)}", 1));
-        var planet = new Ellipse
-        {
-            Width = 92, Height = 92,
-            Fill = new RadialGradientBrush
-            {
-                GradientOrigin = new RelativePoint(0.35, 0.3, RelativeUnit.Relative),
-                GradientStops = { new GradientStop(C("#313244"), 0), new GradientStop(C("#11111B"), 1) }
-            },
-            ZIndex = 3
-        };
-        Canvas.SetLeft(planet, Cx - 46); Canvas.SetTop(planet, Cy - 46);
-        art.Children.Add(planet);
-        art.Children.Add(Ring($"M {F(Cx + RingRx)},{F(Cy)} A {F(RingRx)},{F(RingRy)} 0 0 1 {F(Cx - RingRx)},{F(Cy)}", 4));
-
-        titleMoon = new Ellipse { Width = MoonR * 2, Height = MoonR * 2, Fill = new SolidColorBrush(C("#FAB387")), Stroke = new SolidColorBrush(C("#1E1E2E")), StrokeThickness = 8 };
-        art.Children.Add(titleMoon);
-        PlaceMoon(MoonRest);
+        catch { }
+        titleMoon = null;
     }
 
-    /// <summary>Puts the moon at angle <paramref name="t"/> on the tilted ring, behind the planet on the far half.</summary>
-    void PlaceMoon(double t)
-    {
-        double dx = RingRx * Math.Cos(t), dy = RingRy * Math.Sin(t);
-        double a = RingTilt * Math.PI / 180, cos = Math.Cos(a), sin = Math.Sin(a);
-        double x = Cx + dx * cos - dy * sin, y = Cy + dx * sin + dy * cos;
-        Canvas.SetLeft(titleMoon, x - MoonR);
-        Canvas.SetTop(titleMoon, y - MoonR);
-        titleMoon.ZIndex = Math.Sin(t) < 0 ? 2 : 5; // far half: between the far ring and the planet
-    }
+    /// <summary>The title icon is the raster app icon; the travelling moon of the old drawn logo stays a no-op.</summary>
+    void PlaceMoon(double t) { }
 
     void PlayIntro()
     {

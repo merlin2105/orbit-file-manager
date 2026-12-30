@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 
 namespace Orbit;
@@ -23,6 +24,18 @@ public sealed class AppSettings
     public string ViewMode { get; set; } = "grid";
     public string SortBy { get; set; } = "name";
     public bool SortDesc { get; set; }
+    /// <summary>Dolphin's "Ordner zuerst": folders stay above files, whatever the direction.</summary>
+    public bool FoldersFirst { get; set; } = true;
+    /// <summary>Dolphin's "Versteckte Dateien zuletzt": hidden items after everything else.</summary>
+    public bool HiddenLast { get; set; }
+    /// <summary>Sidebar text size in px; 13.5 is the shipped default.</summary>
+    public double SidebarFontSize { get; set; } = 13.5;
+    /// <summary>Sidebar row height in px; 34 is the shipped default.</summary>
+    public double SidebarRowHeight { get; set; } = 34;
+    /// <summary>UI language: "en" or "de".</summary>
+    public string Language { get; set; } = "en";
+    /// <summary>none, sort, name, size, modified, created, accessed, type, tags.</summary>
+    public string GroupBy { get; set; } = "none";
     public double Width { get; set; } = 1240;
     public double Height { get; set; } = 800;
     public double? Left { get; set; }
@@ -40,10 +53,18 @@ public sealed class AppSettings
     public double SplitWidth { get; set; } = 460;
     public List<string> CustomPlaces { get; set; } = new();
     public List<string> HiddenSections { get; set; } = new();
+    /// <summary>Order of the sidebar sections, top to bottom (Places, Bookmarks, Tags, Drives, Network, Recent, custom:*).</summary>
+    public List<string> SectionOrder { get; set; } = new();
+    /// <summary>User-made sidebar sections: a name and the folders pinned into them.</summary>
+    public List<CustomSection> CustomSections { get; set; } = new();
+    /// <summary>Order of the Places entries after a drag &amp; drop (place:&lt;path&gt;, pin:&lt;path&gt;, trash).</summary>
+    public List<string> PlacesOrder { get; set; } = new();
     public Dictionary<string, string> Keymap { get; set; } = new();
     public string IconPack { get; set; } = Orbit.IconPack.Material;
     public string CustomIconTheme { get; set; }
     public bool PackThumbnails { get; set; } = true;
+    /// <summary>Grid view shows the desktop's 3D preview for STL, OBJ, 3MF and similar files.</summary>
+    public bool ModelThumbnails { get; set; } = true;
     public List<ServerEntry> Servers { get; set; } = new();
     /// <summary>SSH host keys the user has accepted: "[host]:port" → "type SHA256:fingerprint".</summary>
     public Dictionary<string, string> KnownHosts { get; set; } = new();
@@ -75,6 +96,39 @@ public sealed class AppSettings
         KnownHosts ??= new();
         CustomPlaces ??= new();
         HiddenSections ??= new();
+        PlacesOrder ??= new();
+        CustomSections ??= new();
+        CustomSections.RemoveAll(c => c == null);
+        foreach (var cs in CustomSections)
+        {
+            if (string.IsNullOrWhiteSpace(cs.Id)) cs.Id = Guid.NewGuid().ToString("N")[..8];
+            if (string.IsNullOrWhiteSpace(cs.Name)) cs.Name = "Section";
+            cs.Paths ??= new List<string>();
+            cs.Paths = cs.Paths.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct().ToList();
+        }
+        // earlier builds saved the translated section names as hide keys; map them back to the real ids
+        var hiddenFix = new Dictionary<string, string>
+        {
+            ["Lesezeichen"] = "Bookmarks", ["Stichwörter"] = "Tags", ["Laufwerke"] = "Drives",
+            ["Netzwerk"] = "Network", ["Zuletzt"] = "Recent",
+        };
+        var allowedHidden = new List<string> { "Bookmarks", "Tags", "Drives", "Network", "Recent", "Dropzone" };
+        foreach (var cs in CustomSections) allowedHidden.Add("custom:" + cs.Id);
+        var fixedHidden = new List<string>();
+        foreach (var h in HiddenSections)
+        {
+            var k = h != null && hiddenFix.TryGetValue(h, out var v) ? v : h;
+            if (k != null && allowedHidden.Contains(k) && !fixedHidden.Contains(k)) fixedHidden.Add(k);
+        }
+        HiddenSections = fixedHidden;
+        SectionOrder ??= new();
+        string[] sectionKeys = { "Places", "Bookmarks", "Tags", "Drives", "Network", "Recent" };
+        var allowedKeys = new List<string>(sectionKeys);
+        foreach (var cs in CustomSections) allowedKeys.Add("custom:" + cs.Id);
+        var cleanOrder = new List<string>();
+        foreach (var k in SectionOrder) if (allowedKeys.Contains(k) && !cleanOrder.Contains(k)) cleanOrder.Add(k);
+        foreach (var k in allowedKeys) if (!cleanOrder.Contains(k)) cleanOrder.Add(k);
+        SectionOrder = cleanOrder;
         Keymap ??= new();
         Servers.RemoveAll(s => s == null || string.IsNullOrWhiteSpace(s.Host));
         // Older versions could save an SSH server (port 22) as SMB, which can never connect — it's SFTP.
@@ -89,9 +143,14 @@ public sealed class AppSettings
         Tags = tags;
         if (ViewMode is not ("details" or "tree" or "columns")) ViewMode = "grid";
         if (SortBy is not ("name" or "date" or "size" or "type")) SortBy = "name";
+        if (Language is not ("en" or "de")) Language = "en";
+        if (GroupBy is not ("none" or "sort" or "name" or "size" or "modified" or "created" or "accessed" or "type" or "tags"))
+            GroupBy = "none";
         if (Width < 600 || double.IsNaN(Width)) Width = 1240;
         if (Height < 400 || double.IsNaN(Height)) Height = 800;
         if (SidebarWidth < 180 || SidebarWidth > 480 || double.IsNaN(SidebarWidth)) SidebarWidth = 250;
+        if (double.IsNaN(SidebarFontSize) || SidebarFontSize < 9 || SidebarFontSize > 22) SidebarFontSize = 13.5;
+        if (double.IsNaN(SidebarRowHeight) || SidebarRowHeight < 22 || SidebarRowHeight > 64) SidebarRowHeight = 34;
         if (Columns == null || Columns.Length != 4) Columns = new double[] { 400, 170, 170, 100 };
     }
 
@@ -161,4 +220,12 @@ public static class Xdg
         if (userDirs.TryGetValue(key, out var p) && !string.IsNullOrWhiteSpace(p) && p.TrimEnd('/') != Home) return p.TrimEnd('/');
         return Path.Combine(Home, fallbackName);
     }
+}
+
+/// <summary>A sidebar section the user made: a title and the folders pinned into it.</summary>
+public sealed class CustomSection
+{
+    public string Id { get; set; }
+    public string Name { get; set; }
+    public List<string> Paths { get; set; } = new();
 }

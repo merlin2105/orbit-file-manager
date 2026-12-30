@@ -13,7 +13,7 @@ public sealed class HighlightSeg
     public bool Match { get; init; }
 }
 
-public sealed class SearchHit
+public sealed class SearchHit : System.ComponentModel.INotifyPropertyChanged
 {
     public string Path { get; init; }
     public string Name { get; init; }
@@ -22,16 +22,62 @@ public sealed class SearchHit
     public int Score { get; set; }
     public List<HighlightSeg> Segments { get; set; }
     public string Where { get; set; }
+    public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+    void Raise(string name) => PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
+
     FileItem iconItem;
     FileItem Item => iconItem ??= MakeItem();
     FileItem MakeItem()
     {
         var f = FileItem.Remote(Path, Name, IsDir, 0, default);
-        f.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(FileItem.SmallIcon)) IconChanged?.Invoke(); };
+        f.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(FileItem.SmallIcon)) { IconChanged?.Invoke(); Raise(nameof(Icon)); }
+            if (e.PropertyName is nameof(FileItem.SmallIcon) or nameof(FileItem.LargeIcon)) Raise(nameof(Thumb));
+        };
         return f;
     }
     public IImage Icon => Item.SmallIcon;
     public event System.Action IconChanged;
+
+    /// <summary>The real file on disk, so the icon service can show its thumbnail (pictures, videos) like in the file list.</summary>
+    FileItem thumbItem;
+    bool thumbItemInit;
+    FileItem ThumbItem
+    {
+        get
+        {
+            if (!thumbItemInit)
+            {
+                thumbItemInit = true;
+                try { thumbItem = FileItem.TryFromPath(Path); } catch { thumbItem = null; }
+            }
+            return thumbItem;
+        }
+    }
+
+    IImage thumb;
+    bool thumbRequested;
+    /// <summary>Big preview (thumbnail) of the hit — falls back to the file type's icon.</summary>
+    public IImage Thumb
+    {
+        get
+        {
+            if (thumb != null) return thumb;
+            if (!thumbRequested)
+            {
+                thumbRequested = true;
+                var source = ThumbItem ?? Item;
+                thumb = IconService.Get(source, true, img =>
+                {
+                    if (img == null) { thumbRequested = false; return; }
+                    thumb = img;
+                    Raise(nameof(Thumb));
+                });
+            }
+            return thumb ?? Item.SmallIcon;
+        }
+    }
 }
 
 /// <summary>Fuzzy filename search over the drive index: "invq4" finds "invoice_Q4_final.pdf".</summary>
@@ -219,7 +265,7 @@ public static class FuzzySearch
         return Math.Max(1, result);
     }
 
-    static List<HighlightSeg> Highlight(string name, string[] tokens)
+    internal static List<HighlightSeg> Highlight(string name, string[] tokens)
     {
         var mask = new bool[name.Length];
         foreach (var t in tokens)

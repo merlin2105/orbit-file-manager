@@ -15,46 +15,47 @@ public partial class MainWindow
     /// <summary>Every reassignable command with its default key. Order = order shown in Settings.</summary>
     public static readonly ShortcutDef[] Shortcuts =
     {
-        new("find", "General", "Find anything", "Ctrl+K", KeyScope.Anywhere),
-        new("settings", "General", "Open Settings", "Ctrl+OemComma", KeyScope.Anywhere),
-        new("preview", "General", "Preview selected item", "Space", KeyScope.InFileList),
-        new("properties", "General", "Properties", "Alt+Enter", KeyScope.NotTyping),
+        new("find", Loc.T("General"), Loc.T("Find anything"), "Ctrl+K", KeyScope.Anywhere),
+        new("settings", Loc.T("General"), Loc.T("Open Settings"), "Ctrl+OemComma", KeyScope.Anywhere),
+        new("quit", Loc.T("General"), Loc.T("Quit Orbit"), "Ctrl+Q", KeyScope.Anywhere),
+        new("preview", Loc.T("General"), Loc.T("Preview selected item"), "Space", KeyScope.InFileList),
+        new("properties", Loc.T("General"), Loc.T("Properties"), "Alt+Enter", KeyScope.NotTyping),
 
-        new("newTab", "Tabs", "New tab", "Ctrl+T", KeyScope.Anywhere),
-        new("closeTab", "Tabs", "Close tab", "Ctrl+W", KeyScope.Anywhere),
-        new("nextTab", "Tabs", "Next tab", "Ctrl+Tab", KeyScope.Anywhere),
-        new("prevTab", "Tabs", "Previous tab", "Ctrl+Shift+Tab", KeyScope.Anywhere),
+        new("newTab", Loc.T("Tabs"), Loc.T("New tab"), "Ctrl+T", KeyScope.Anywhere),
+        new("closeTab", Loc.T("Tabs"), Loc.T("Close tab"), "Ctrl+W", KeyScope.Anywhere),
+        new("nextTab", Loc.T("Tabs"), Loc.T("Next tab"), "Ctrl+Tab", KeyScope.Anywhere),
+        new("prevTab", Loc.T("Tabs"), Loc.T("Previous tab"), "Ctrl+Shift+Tab", KeyScope.Anywhere),
 
-        new("back", "Navigation", "Back", "Alt+Left", KeyScope.Anywhere),
-        new("forward", "Navigation", "Forward", "Alt+Right", KeyScope.Anywhere),
-        new("up", "Navigation", "Up one folder", "Alt+Up", KeyScope.Anywhere),
-        new("address", "Navigation", "Type a path", "Ctrl+L", KeyScope.Anywhere),
-        new("refresh", "Navigation", "Refresh", "F5", KeyScope.Anywhere),
-        new("bookmark", "Navigation", "Bookmark this folder", "Ctrl+D", KeyScope.Anywhere),
+        new("back", Loc.T("Navigation"), Loc.T("Back"), "Alt+Left", KeyScope.Anywhere),
+        new("forward", Loc.T("Navigation"), Loc.T("Forward"), "Alt+Right", KeyScope.Anywhere),
+        new("up", Loc.T("Navigation"), Loc.T("Up one folder"), "Alt+Up", KeyScope.Anywhere),
+        new("address", Loc.T("Navigation"), Loc.T("Type a path"), "Ctrl+L", KeyScope.Anywhere),
+        new("refresh", Loc.T("Navigation"), Loc.T("Refresh"), "F5", KeyScope.Anywhere),
+        new("bookmark", Loc.T("Navigation"), Loc.T("Bookmark this folder"), "Ctrl+D", KeyScope.Anywhere),
 
-        new("filter", "View", "Filter this folder", "Ctrl+F", KeyScope.Anywhere),
-        new("hidden", "View", "Show / hide hidden items", "Ctrl+H", KeyScope.Anywhere),
-        new("gridView", "View", "Grid view", "Ctrl+Shift+D1", KeyScope.Anywhere),
-        new("detailsView", "View", "Details view", "Ctrl+Shift+D2", KeyScope.Anywhere),
-        new("columnsView", "View", "Columns view", "Ctrl+Shift+D3", KeyScope.Anywhere),
-        new("treeView", "View", "Tree view", "Ctrl+Shift+D4", KeyScope.Anywhere),
-        new("split", "View", "Split view", "Ctrl+Oem5", KeyScope.Anywhere),
+        new("filter", Loc.T("View"), Loc.T("Filter this folder"), "Ctrl+F", KeyScope.Anywhere),
+        new("hidden", Loc.T("View"), "Show / hide hidden items", "Ctrl+H", KeyScope.Anywhere),
+        new("gridView", Loc.T("View"), Loc.T("Grid view"), "Ctrl+Shift+D1", KeyScope.Anywhere),
+        new("detailsView", Loc.T("View"), Loc.T("Details view"), "Ctrl+Shift+D2", KeyScope.Anywhere),
+        new("columnsView", Loc.T("View"), Loc.T("Columns view"), "Ctrl+Shift+D3", KeyScope.Anywhere),
+        new("treeView", Loc.T("View"), Loc.T("Tree view"), "Ctrl+Shift+D4", KeyScope.Anywhere),
+        new("split", Loc.T("View"), Loc.T("Split view"), "Ctrl+Oem5", KeyScope.Anywhere),
 
-        new("newFolder", "Files", "New folder", "Ctrl+Shift+N", KeyScope.Anywhere),
-        new("rename", "Files", "Rename", "F2", KeyScope.InFileList),
-        new("copy", "Files", "Copy", "Ctrl+C", KeyScope.InFileList),
-        new("cut", "Files", "Cut", "Ctrl+X", KeyScope.InFileList),
-        new("paste", "Files", "Paste", "Ctrl+V", KeyScope.NotTyping),
-        new("copyPath", "Files", "Copy path", "Ctrl+Shift+C", KeyScope.NotTyping),
-        new("delete", "Files", "Move to Trash", "Delete", KeyScope.InFileList),
-        new("deletePermanent", "Files", "Delete permanently", "Shift+Delete", KeyScope.InFileList),
+        new("newFolder", Loc.T("Files"), "New folder", "Ctrl+Shift+N", KeyScope.Anywhere),
+        new("rename", Loc.T("Files"), Loc.T("Rename"), "F2", KeyScope.InFileList),
+        new("copy", Loc.T("Files"), Loc.T("Copy"), "Ctrl+C", KeyScope.InFileList),
+        new("cut", Loc.T("Files"), Loc.T("Cut"), "Ctrl+X", KeyScope.InFileList),
+        new("paste", Loc.T("Files"), Loc.T("Paste"), "Ctrl+V", KeyScope.NotTyping),
+        new("copyPath", Loc.T("Files"), Loc.T("Copy path"), "Ctrl+Shift+C", KeyScope.NotTyping),
+        new("delete", Loc.T("Files"), Loc.T("Move to Trash"), "Delete", KeyScope.InFileList),
+        new("deletePermanent", Loc.T("Files"), Loc.T("Delete permanently"), "Shift+Delete", KeyScope.InFileList),
     };
 
     /// <summary>Fixed keys that aren't reassignable (shown for reference in Settings).</summary>
     public static readonly (string Label, string Keys)[] FixedShortcuts =
     {
-        ("Open the selected item", "Enter"), ("Back", "Backspace / Mouse back"), ("Clear selection or filter", "Esc"),
-        ("Context menu", "Menu key / Shift+F10"), ("Open folder in a new tab", "Middle-click"), ("Box-select", "Drag on empty space"),
+        ("Open the selected item", "Enter"), (Loc.T("Back"), "Backspace / Mouse back"), (Loc.T("Clear selection or filter"), "Esc"),
+        (Loc.T("Context menu"), "Menu key / Shift+F10"), ("Open folder in a new tab", "Middle-click"), ("Box-select", Loc.T("Drag on empty space")),
         ("Copy / move while dragging", "Hold Ctrl / Shift"),
     };
 
@@ -91,6 +92,7 @@ public partial class MainWindow
         ["copyPath"] = () => CopyPaths(Selected().Select(f => f.FullPath).DefaultIfEmpty(current?.Path)),
         ["delete"] = () => DeleteSelected(false),
         ["deletePermanent"] = () => DeleteSelected(true),
+        ["quit"] = () => QuitForReal(),
     };
 
     // ---------- gesture strings ----------

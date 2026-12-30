@@ -73,7 +73,7 @@ public static class Dialog
     }
 
     public static Task Info(Window owner, string title, string message, bool warning = false) =>
-        Show(owner, title, message, new[] { "OK" }, 0, warning, cancel: 0);
+        Show(owner, title, message, new[] { Loc.T("OK") }, 0, warning, cancel: 0);
 
     /// <summary>From a worker thread: shows the dialog on the UI thread and waits for the answer.</summary>
     public static T OnUi<T>(Func<Task<T>> f) => Dispatcher.UIThread.InvokeAsync(f).GetAwaiter().GetResult();
@@ -95,9 +95,9 @@ public static class Dialog
         if (password) box.PasswordChar = '•';
         stack.Children.Add(box);
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0), Spacing = 10 };
-        var cancel = new Button { Content = "Cancel", Classes = { "dlg" } };
+        var cancel = new Button { Content = Loc.T("Cancel"), Classes = { "dlg" } };
         cancel.Click += (_, _) => w.Close();
-        var ok = new Button { Content = "OK", Classes = { "dlg", "primary" } };
+        var ok = new Button { Content = Loc.T("OK"), Classes = { "dlg", "primary" } };
         ok.Click += (_, _) => { result = box.Text ?? ""; w.Close(); };
         row.Children.Add(cancel);
         row.Children.Add(ok);

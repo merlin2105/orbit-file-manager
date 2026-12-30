@@ -15,9 +15,21 @@ public static class Render
 {
     static readonly object svgGate = new();
 
+    static readonly Regex TransformAttr = new(@"\b(transform|gradientTransform)\s*=\s*""([^""]*)""", RegexOptions.Compiled);
+    static readonly Regex GluedMinus = new(@"(?<=[\d.])-(?=[\d.])", RegexOptions.Compiled);
+
+    /// <summary>Svg.Skia rejects "translate(-238-78.36)" and "scale(1-1)" (Breeze-style icons write them that way).
+    /// Put the missing space before the second minus so the transform parses.</summary>
+    static string FixTransforms(string svg)
+    {
+        if (string.IsNullOrEmpty(svg) || !svg.Contains("ransform")) return svg;
+        return TransformAttr.Replace(svg, m => m.Groups[1].Value + "=\"" + GluedMinus.Replace(m.Groups[2].Value, " -") + "\"");
+    }
+
     public static Bitmap Svg(string svg, int px, string tint = null)
     {
         if (string.IsNullOrEmpty(svg)) return null;
+        svg = FixTransforms(svg);
         if (tint != null) svg = svg.Replace("currentColor", tint);
         SKPicture pic;
         lock (svgGate)

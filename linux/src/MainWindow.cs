@@ -76,7 +76,7 @@ public partial class MainWindow : Window
 
     // drag state
     Point? dragStart;
-    FileItem dragItem, pendingSingle, dropTarget;
+    FileItem dragItem, pendingSingle, dropTarget, renameClickItem;
     PointerPressedEventArgs dragPress;
 
     ColumnDefinition SidebarCol => RootGrid.ColumnDefinitions[0];
@@ -94,6 +94,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = this;
         Icon = AppIcon;
+        Closing += Window_Closing;
 
         fsTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => FlushFsEvents());
         driveTimer = new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => RefreshDrives());
@@ -117,6 +118,8 @@ public partial class MainWindow : Window
         ApplySidebar();
         ApplySectionStates();
         ApplySidebarSections();
+        RebuildCustomSections();
+        ApplySectionOrder();
         BuildDetailsHeader();
         ApplyViewVisibility();
         WireEvents();
@@ -220,24 +223,24 @@ public partial class MainWindow : Window
     /// <summary>Translucent mode: ask the compositor to blur what's behind the window (KWin, Hyprland, picom…).</summary>
     void ApplyBackdrop()
     {
-        if (S.Translucent)
-        {
+        // The compositor blurs the whole window rectangle, so a blur request leaks out of the rounded
+        // corners as a soft glow. Only ask for blur while the window is square (maximized / fullscreen).
+        bool square = WindowState == WindowState.Maximized || WindowState == WindowState.FullScreen;
+        if (S.Translucent && square)
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Blur, WindowTransparencyLevel.Transparent, WindowTransparencyLevel.None };
-            Background = Brushes.Transparent;
-        }
         else
-        {
-            TransparencyLevelHint = new[] { WindowTransparencyLevel.None };
-            this.Bind(BackgroundProperty, this.GetResourceObservable("SidebarBg"));
-        }
+            TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent, WindowTransparencyLevel.None };
+        Background = Brushes.Transparent;
     }
 
     void UpdateMaxState()
     {
         bool max = WindowState == WindowState.Maximized || WindowState == WindowState.FullScreen;
         Root.BorderThickness = new Thickness(max ? 0 : 1);
+        Root.CornerRadius = new CornerRadius(max ? 0 : 12);
         Grips.IsVisible = !max;
-        MaxBtn.Content = max ? "" : "";
+        MaxBtn.Content = max ? "⤣" : "⤢";
+        ApplyBackdrop();
     }
 
     void RestorePlacement()
@@ -281,7 +284,9 @@ public partial class MainWindow : Window
     void Min_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     void Max_Click(object sender, RoutedEventArgs e) =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-    void Close_Click(object sender, RoutedEventArgs e) => Close();
+    /// <summary>The title-bar X minimises to the taskbar and keeps Orbit running (like Dolphin's window closing);
+    /// really quit with the taskbar's "Close", Ctrl+Q or ⋯ › Quit Orbit.</summary>
+    void Close_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
     void FitTabs()
     {
@@ -344,12 +349,12 @@ public partial class MainWindow : Window
     public static string Display(string p)
     {
         if (string.IsNullOrEmpty(p)) return "";
-        if (RecycleBin.Is(p)) return "Trash";
+        if (RecycleBin.Is(p)) return Loc.T("Trash");
         if (IsTag(p)) return p[4..];
         if (Archives.IsArc(p)) { try { return Archives.NameOf(p); } catch { return p; } }
         if (IsRemote(p)) { try { return Sftp.NameOf(p); } catch { return p; } }
-        if (Same(p, Home)) return "Home";
-        if (p == "/") return "File System";
+        if (Same(p, Home)) return Loc.T("Home");
+        if (p == "/") return Loc.T("File System");
         var gvfs = GvfsName(p);
         if (gvfs != null) return gvfs;
         var name = IOPath.GetFileName(p.TrimEnd('/'));
@@ -401,16 +406,58 @@ public partial class MainWindow : Window
             if (SafeDirExists(path) && (path == Home || !Places.Any(p => Same(p.Path, Norm(path)))))
                 Places.Add(new SideItem { Name = name, Glyph = glyph, Path = Norm(path), Kind = "place" });
         }
-        Add("Home", "", Home);
-        Add("Desktop", "", Xdg.UserDir("DESKTOP", "Desktop"));
-        Add("Documents", "", Xdg.UserDir("DOCUMENTS", "Documents"));
-        Add("Downloads", "", Xdg.UserDir("DOWNLOAD", "Downloads"));
-        Add("Pictures", "", Xdg.UserDir("PICTURES", "Pictures"));
-        Add("Music", "", Xdg.UserDir("MUSIC", "Music"));
-        Add("Videos", "", Xdg.UserDir("VIDEOS", "Videos"));
-        Places.Add(new SideItem { Name = "Trash", Glyph = "", Path = RecycleBin.Path, Kind = "recycle", ToolTipText = "Restore or permanently delete items; drop files here to delete them" });
+        Add(Loc.T("Home"), "", Home);
+        Add(Loc.T("Desktop"), "", Xdg.UserDir("DESKTOP", "Desktop"));
+        Add(Loc.T("Documents"), "", Xdg.UserDir("DOCUMENTS", "Documents"));
+        Add(Loc.T("Downloads"), "", Xdg.UserDir("DOWNLOAD", "Downloads"));
+        Add(Loc.T("Pictures"), "", Xdg.UserDir("PICTURES", "Pictures"));
+        Add(Loc.T("Music"), "", Xdg.UserDir("MUSIC", "Music"));
+        Add(Loc.T("Videos"), "", Xdg.UserDir("VIDEOS", "Videos"));
+        Places.Add(new SideItem { Name = Loc.T("Trash"), Glyph = "", Path = RecycleBin.Path, Kind = "recycle", ToolTipText = Loc.T("Restore or permanently delete items; drop files here to delete them") });
         foreach (var p in S.CustomPlaces)
             if (SafeDirExists(p)) Places.Add(new SideItem { Name = Display(p), Glyph = "", Path = Norm(p), Kind = "pinned", ToolTipText = p });
+        ApplyPlacesOrder();
+    }
+
+    /// <summary>Stable key for a Place so a drag &amp; drop order can be saved and restored.</summary>
+    static string PlaceKey(SideItem s) => s.Kind == "recycle" ? "trash" : s.Kind == "pinned" ? "pin:" + s.Path : "place:" + s.Path;
+
+    /// <summary>Brings the Places list into the order the user dragged it into.</summary>
+    void ApplyPlacesOrder()
+    {
+        if (S.PlacesOrder == null || S.PlacesOrder.Count == 0) return;
+        var ordered = new List<SideItem>();
+        foreach (var key in S.PlacesOrder)
+        {
+            var hit = Places.FirstOrDefault(p => PlaceKey(p) == key);
+            if (hit != null && !ordered.Contains(hit)) ordered.Add(hit);
+        }
+        foreach (var p in Places) if (!ordered.Contains(p)) ordered.Add(p);
+        Places.Clear();
+        foreach (var p in ordered) Places.Add(p);
+    }
+
+    /// <summary>Moves a place (or pinned folder) before/after another one after a drag &amp; drop.</summary>
+    internal void MovePlaceItem(string path, string targetPath, bool after)
+    {
+        int from = -1, to = -1;
+        for (int i = 0; i < Places.Count; i++)
+        {
+            if (Places[i].Path == path) from = i;
+            if (Places[i].Path == targetPath) to = i;
+        }
+        if (from < 0 || to < 0 || from == to) return;
+        var moving = Places[from];
+        Places.RemoveAt(from);
+        if (from < to) to--;
+        if (after) to++;
+        Places.Insert(Math.Clamp(to, 0, Places.Count), moving);
+    }
+
+    void SavePlacesOrder()
+    {
+        S.PlacesOrder = Places.Select(PlaceKey).ToList();
+        SaveSoon();
     }
 
     void RebuildBookmarks()
@@ -483,7 +530,7 @@ public partial class MainWindow : Window
             for (int i = 0; i < list.Count && i < Drives.Count; i++)
             {
                 if (Drives[i].Kind == "unmounted") { Drives[i].Detail = Fmt.Size(list[i].Total); continue; }
-                Drives[i].Detail = Fmt.Size(list[i].Free) + " free";
+                Drives[i].Detail = Fmt.Size(list[i].Free) + " " + Loc.T("free");
                 Drives[i].Usage = list[i].Total > 0 ? 1.0 - (double)list[i].Free / list[i].Total : 0;
             }
         }
@@ -534,6 +581,7 @@ public partial class MainWindow : Window
 
     void SideItem_Click(object sender, RoutedEventArgs e)
     {
+        if (DateTime.UtcNow < sideClickBlockedUntil) return; // the click that ends a drag in a section must not navigate
         if (((Control)sender).Tag is SideItem s) OpenSide(s, false);
     }
 
@@ -576,6 +624,12 @@ public partial class MainWindow : Window
     void ShowSideMenu(Control anchor, SideItem s)
     {
         var menu = new ContextMenu();
+        if (s.Kind == "custom")
+        {
+            BuildCustomItemMenu(menu, s);
+            OpenMenu(menu, anchor, null);
+            return;
+        }
         if (s.Kind is "server" or "connect" or "pinned")
         {
             if (s.Kind == "pinned") BuildPinnedMenu(menu, s);
@@ -589,23 +643,23 @@ public partial class MainWindow : Window
         }
         else
         {
-            menu.Items.Add(MI("Open", "", () => OpenSide(s, false)));
-            menu.Items.Add(MI("Open in new tab", "", () => OpenSide(s, true)));
+            menu.Items.Add(MI(Loc.T("Open"), "", () => OpenSide(s, false)));
+            menu.Items.Add(MI(Loc.T("Open in new tab"), "", () => OpenSide(s, true)));
             AddDriveMenuItems(menu, s);
             if (s.Kind == "unmounted")
-                menu.Items.Add(MI("Eject", "", () => EjectDrive(s)));
+                menu.Items.Add(MI(Loc.T("Eject"), "", () => EjectDrive(s)));
             else if (!IsTag(s.Path))
             {
                 menu.Items.Add(new Separator());
                 bool marked = S.Bookmarks.Any(b => Same(b, s.Path));
-                menu.Items.Add(MI(marked ? "Remove bookmark" : "Add bookmark", marked ? "" : "", () => ToggleBookmark(s.Path)));
+                menu.Items.Add(MI(marked ? Loc.T("Remove bookmark") : Loc.T("Add bookmark"), marked ? "" : "", () => ToggleBookmark(s.Path)));
                 if (s.Kind == "recent")
-                    menu.Items.Add(MI("Remove from Recent", "", () => { S.Recent.RemoveAll(r => Same(r, s.Path)); RebuildRecent(); SaveSoon(); }));
-                menu.Items.Add(MI("Copy path", "", () => SetClipboardText(s.Path)));
-                menu.Items.Add(MI("Open in Terminal", "", () => Try(() => Shell.OpenTerminal(s.Path))));
-                menu.Items.Add(MI("Open in File Manager", "", () => Try(() => Shell.OpenInFileManager(s.Path))));
+                    menu.Items.Add(MI(Loc.T("Remove from Recent"), "", () => { S.Recent.RemoveAll(r => Same(r, s.Path)); RebuildRecent(); SaveSoon(); }));
+                menu.Items.Add(MI(Loc.T("Copy path"), "", () => SetClipboardText(s.Path)));
+                menu.Items.Add(MI(Loc.T("Open in Terminal"), "", () => Try(() => Shell.OpenTerminal(s.Path))));
+                menu.Items.Add(MI(Loc.T("Open in File Manager"), "", () => Try(() => Shell.OpenInFileManager(s.Path))));
                 menu.Items.Add(new Separator());
-                menu.Items.Add(MI("Properties", "", () => ShowPropertiesFor(s.Path)));
+                menu.Items.Add(MI(Loc.T("Properties"), "", () => ShowPropertiesFor(s.Path)));
             }
             else
             {
@@ -774,13 +828,13 @@ public partial class MainWindow : Window
         bool remote = IsRemote(path);
         if (remote && !Sftp.IsConnected(path))
         {
-            LoadingText.Text = "Connecting…";
+            LoadingText.Text = Loc.T("Connecting…");
             LoadingText.IsVisible = true;
             var cerr = await EnsureSftp(path);
             if (ver != loadVersion) return;
             if (cerr != null) err = cerr.Length == 0 ? "Not signed in to this server. Press F5 to try again." : cerr;
         }
-        LoadingText.Text = "Loading…";
+        LoadingText.Text = Loc.T("Loading…");
         if (err == null)
         {
             try
@@ -887,7 +941,7 @@ public partial class MainWindow : Window
     {
         var l = src.ToList();
         l.Sort(new ItemComparer(S.SortBy, S.SortDesc));
-        return l;
+        return Grouping.Apply(l, S.GroupBy, S.SortBy, S.SortDesc);
     }
 
     /// <summary>Re-applies filter and sort to the current folder, keeping the selection.</summary>
@@ -905,6 +959,7 @@ public partial class MainWindow : Window
     void InsertSorted(FileItem f)
     {
         if (!FilterItem(f)) return;
+        if (Grouping.Active(S.GroupBy)) { RefreshView(); return; }
         var cmp = new ItemComparer(S.SortBy, S.SortDesc);
         int lo = 0, hi = view.Count;
         while (lo < hi) { int mid = (lo + hi) / 2; if (cmp.Compare(view[mid], f) < 0) lo = mid + 1; else hi = mid; }
@@ -931,10 +986,10 @@ public partial class MainWindow : Window
         BuildDetailsHeader(); // the Trash shows Date deleted / Original location
 
         Crumbs.Clear();
-        if (RecycleBin.Is(p)) Crumbs.Add(new Crumb { Name = "Trash", Path = p, IsLast = true });
+        if (RecycleBin.Is(p)) Crumbs.Add(new Crumb { Name = Loc.T("Trash"), Path = p, IsLast = true });
         else if (IsTag(p))
         {
-            Crumbs.Add(new Crumb { Name = "Tags", Path = null });
+            Crumbs.Add(new Crumb { Name = Loc.T("Tags"), Path = null });
             Crumbs.Add(new Crumb { Name = p[4..], Path = p, IsLast = true });
         }
         else if (Archives.IsArc(p)) { foreach (var c in ArchiveCrumbs(p)) Crumbs.Add(c); }
@@ -962,7 +1017,7 @@ public partial class MainWindow : Window
         string rest;
         if (Same(p, Home) || p.StartsWith(Home + "/", StringComparison.Ordinal))
         {
-            parts.Add(("Home", Home));
+            parts.Add((Loc.T("Home"), Home));
             rest = p[Home.Length..];
         }
         else
@@ -987,7 +1042,7 @@ public partial class MainWindow : Window
         if (marked) StarBtn.Bind(ForegroundProperty, StarBtn.GetResourceObservable("AccentBrush"));
         else StarBtn.Bind(ForegroundProperty, StarBtn.GetResourceObservable("TextBrush"));
         StarBtn.IsEnabled = current != null && !IsTag(current.Path);
-        ToolTip.SetTip(StarBtn, marked ? "Remove bookmark (Ctrl+D)" : "Bookmark this folder (Ctrl+D)");
+        ToolTip.SetTip(StarBtn, marked ? "Remove bookmark (Ctrl+D)" : Loc.T("Bookmark this folder (Ctrl+D)"));
     }
 
     void UpdateStatus()
@@ -1001,10 +1056,19 @@ public partial class MainWindow : Window
         string msg = null, glyph = "";
         if (loadError != null) { msg = loadError; glyph = ""; }
         else if (!loading && items.Count == 0)
-            msg = RecycleBin.Is(current?.Path) ? "The Trash is empty" : IsTag(current?.Path) ? "Nothing has this tag yet" : "This folder is empty";
+            msg = RecycleBin.Is(current?.Path) ? Loc.T("The Trash is empty") : IsTag(current?.Path) ? "Nothing has this tag yet" : "This folder is empty";
         else if (!loading && dirs + files == 0)
         {
-            if (searchText.Length > 0 || FiltersActive) { msg = searchText.Length > 0 ? $"No items match “{searchText}”" : "Nothing here matches the filter — Filter › Clear filters"; glyph = ""; }
+            if (searchText.Length > 0 || FiltersActive)
+            {
+                if (searchText.Length > 0)
+                {
+                    msg = $"{Loc.T("No items match")} “{searchText}”";
+                    if (CanSearchHere()) msg += " — " + Loc.T("press Enter to search the subfolders too");
+                }
+                else msg = Loc.T("Nothing here matches the filter — Filter › Clear filters");
+                glyph = "";
+            }
             else { msg = "All items here are hidden.\nPress Ctrl+H or the eye button to show them."; glyph = ""; }
         }
         EmptyText.Text = msg ?? "";
@@ -1028,6 +1092,15 @@ public partial class MainWindow : Window
     {
         if (!ReferenceEquals(sender, ActiveList)) return;
         var list = (ListBox)sender;
+        if (list.SelectedItems != null)
+        {
+            var headers = list.SelectedItems.OfType<FileItem>().Where(f => f.IsGroupHeader).ToList();
+            if (headers.Count > 0)
+            {
+                foreach (var h in headers) list.SelectedItems.Remove(h);
+                return;
+            }
+        }
         if ((mods & KeyModifiers.Shift) == 0 && list.SelectedItems?.Count == 1)
             anchorIndex = list.SelectedIndex;
         UpdateSelText();
@@ -1145,13 +1218,13 @@ public partial class MainWindow : Window
         var p = current.Path;
         while (p != null && !SafeDirExists(p)) p = ParentOf(p);
         Navigate(p ?? Home);
-        Toast("The folder you were in was removed or renamed.");
+        Toast(Loc.T("The folder you were in was removed or renamed."));
     }
 
     // =====================================================================
     // Opening things
     // =====================================================================
-    List<FileItem> Selected() => ActiveList.SelectedItems?.Cast<FileItem>().ToList() ?? new List<FileItem>();
+    List<FileItem> Selected() => ActiveList.SelectedItems?.Cast<FileItem>().Where(f => !f.IsGroupHeader).ToList() ?? new List<FileItem>();
 
     async void OpenItems(List<FileItem> sel, bool newTab = false)
     {

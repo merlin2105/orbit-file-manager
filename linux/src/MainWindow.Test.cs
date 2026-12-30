@@ -51,6 +51,23 @@ public partial class MainWindow
                         if (f != null) { ActiveList.SelectedItem = f; ActiveList.ScrollIntoView(f); } else Log("  not found");
                         break;
                     case "selectall": ActiveList.SelectAll(); break;
+                    case "nameclick":
+                        {
+                            var nc = view.FirstOrDefault(x => x.Name == arg);
+                            if (nc == null) { Log("  nameclick: not found"); break; }
+                            ActiveList.SelectedItems.Clear();
+                            ActiveList.SelectedItems.Add(nc);
+                            var cont = ActiveList.ContainerFromItem(nc) as Control;
+                            var tb = cont?.GetVisualDescendants().OfType<TextBlock>()
+                                .FirstOrDefault(t => ReferenceEquals(t.DataContext, nc) && t.Text == nc.Name && t.IsEffectivelyVisible);
+                            bool ok = tb != null && IsNameText(tb, nc);
+                            Log($"  nameclick name={nc.Name} tb={(tb != null)} detected={ok} selected={ActiveList.SelectedItems.Count}");
+                            if (ok) BeginRename(nc);
+                            break;
+                        }
+                    case "type":
+                        foreach (var ch in arg) { var hit = TypeAhead(ch); Log("  " + ch + " -> " + ((ActiveList.SelectedItem as FileItem)?.Name ?? "-")); }
+                        break;
                     case "preview": OpenPreview(); break;
                     case "closepreview": ClosePreview(); break;
                     case "drive":
@@ -59,6 +76,18 @@ public partial class MainWindow
                         if (drive != null) OpenSide(drive, false);
                         break;
                     case "find": FindBox.Text = arg; OpenFind(); break;
+                    case "findhere": OpenFindHere(arg); break;
+                    case "finddump":
+                        Log($"  card={SearchCard.Bounds.Width} list={FindResults.Bounds.Width} items={FindResults.ItemCount}");
+                        if (FindResults.ItemsSource is System.Collections.IEnumerable hs2)
+                        {
+                            int dumpLeft = 4;
+                            foreach (SearchHit h0 in hs2) { Log($"   hit {h0.Name} | where='{h0.Where}'"); if (--dumpLeft <= 0) break; }
+                        }
+                        break;
+                    case "findwhere":
+                        if (FindResults.SelectedItem is SearchHit fh) OpenHit(fh, true);
+                        break;
                     case "closefind": CloseFind(); break;
                     case "settings": OpenSettings(arg.Length == 0 ? null : arg); break;
                     case "props": ShowProperties(); break;
@@ -102,6 +131,47 @@ public partial class MainWindow
                         break;
                     case "closewin":
                         foreach (var w in OwnedOrOpenWindows()) w.Close();
+                        break;
+                    case "closeapp":
+                        Close();
+                        break;
+                    case "sectmove":
+                        var sm = arg.Split(' ');
+                        if (sm.Length >= 3) { MoveSection(sm[0], sm[1], sm[2] == "after"); SaveSectionOrder(); }
+                        break;
+                    case "scrollwin":
+                        var swv = OwnedOrOpenWindows().FirstOrDefault()?.GetVisualDescendants().OfType<ScrollViewer>()
+                            .OrderByDescending(x => x.Extent.Height).FirstOrDefault();
+                        if (swv != null && double.TryParse(arg, out var off)) swv.Offset = new Avalonia.Vector(0, off);
+                        break;
+                    case "placemove":
+                        var pmv = arg.Split(' ');
+                        if (pmv.Length >= 3) { MovePlaceItem(pmv[0], pmv[2], pmv[1] == "after"); SavePlacesOrder(); }
+                        break;
+                    case "placeslog":
+                        Log("  places: " + string.Join(" | ", Places.Select(x => x.Name)));
+                        break;
+                    case "clickx":
+                        Close_Click(null, null);
+                        Log("  window state: " + WindowState);
+                        break;
+                    case "citemmove":
+                        var cm = arg.Split(' ');
+                        if (cm.Length >= 4) { MoveCustomItemTo(cm[0], cm[1], cm[3], cm[2] == "after"); SaveCustomSectionOrder(cm[0]); }
+                        break;
+                    case "addcnt":
+                        if (customSectionItems.TryGetValue("custom:" + arg, out var ci)) Log("  items: " + string.Join(" | ", ci.Select(x => x.Name)));
+                        else Log("  no section " + arg);
+                        break;
+                    case "addtomenu":
+                        var af = view.FirstOrDefault(x => x.Name == arg);
+                        if (af != null)
+                        {
+                            var am = BuildAddToMenu(new List<FileItem> { af });
+                            foreach (var it in am.Items)
+                                if (it is OrbitMenuItem oi) Log("  addto: " + oi.Header + (oi.IsTicked ? " [x]" : "") + (oi.IsEnabled ? "" : " (disabled)"));
+                                else Log("  addto: ---");
+                        }
                         break;
                     case "onlywin":
                         var titles = string.Join(", ", OwnedOrOpenWindows().Select(w => w.Title));

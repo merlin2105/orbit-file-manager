@@ -33,7 +33,7 @@ public static class Converter
     public static readonly Format[] AudioFormats =
     {
         new("mp3", "MP3", ".mp3", "audio", "Small, plays everywhere"),
-        new("m4a", "M4A", ".m4a", "audio", "AAC, Apple-friendly"),
+        new("m4a", "M4A", ".m4a", "audio", Loc.T("AAC, Apple-friendly")),
         new("ogg", "OGG", ".ogg", "audio", "Vorbis, open format"),
         new("wav", "WAV", ".wav", "audio", "Uncompressed"),
     };

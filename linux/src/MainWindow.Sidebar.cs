@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 
 namespace Orbit;
 
@@ -12,7 +14,8 @@ public partial class MainWindow
 {
     public static readonly (string Id, string Label)[] SidebarSections =
     {
-        ("Bookmarks", "Bookmarks"), ("Tags", "Tags"), ("Drives", "Drives"), ("Network", "Network"), ("Recent", "Recent"), ("Dropzone", "Dropzone"),
+        ("Bookmarks", Loc.T("Bookmarks")), ("Tags", Loc.T("Tags")), ("Drives", Loc.T("Drives")),
+        ("Network", Loc.T("Network")), ("Recent", Loc.T("Recent")), ("Dropzone", Loc.T("Dropzone")),
     };
 
     // ---------- section visibility ----------
@@ -28,6 +31,53 @@ public partial class MainWindow
     }
 
     internal bool IsSectionVisible(string id) => !S.HiddenSections.Contains(id);
+
+    // ---------- section order (drag & drop in the sidebar) ----------
+    Control SectionByKey(string key)
+    {
+        if (customSectionRoots.TryGetValue(key, out var custom)) return custom;
+        return key switch
+        {
+            "Places" => SecPlaces, "Bookmarks" => SecBookmarks, "Tags" => SecTags,
+            "Drives" => SecDrives, "Network" => SecNetwork, "Recent" => SecRecent, _ => null
+        };
+    }
+
+    string SectionKeyOf(Control c)
+    {
+        foreach (var kv in customSectionRoots)
+            if (ReferenceEquals(kv.Value, c)) return kv.Key;
+        return ReferenceEquals(c, SecPlaces) ? "Places" : ReferenceEquals(c, SecBookmarks) ? "Bookmarks" :
+            ReferenceEquals(c, SecTags) ? "Tags" : ReferenceEquals(c, SecDrives) ? "Drives" :
+            ReferenceEquals(c, SecNetwork) ? "Network" : ReferenceEquals(c, SecRecent) ? "Recent" : null;
+    }
+
+    /// <summary>Puts the sidebar sections into the saved order.</summary>
+    void ApplySectionOrder()
+    {
+        var kids = SideSections.Children;
+        kids.Clear();
+        foreach (var key in S.SectionOrder)
+            if (SectionByKey(key) is { } c) kids.Add(c);
+        foreach (var key in new[] { "Places", "Bookmarks", "Tags", "Drives", "Network", "Recent" })
+            if (SectionByKey(key) is { } c && !kids.Contains(c)) kids.Add(c);
+        foreach (var key in customSectionRoots.Keys)
+            if (customSectionRoots[key] is { } c && !kids.Contains(c)) kids.Add(c);
+    }
+
+    void SaveSectionOrder()
+    {
+        S.SectionOrder = SideSections.Children.Select(SectionKeyOf).Where(k => k != null).ToList();
+        SaveSoon();
+    }
+
+    /// <summary>The section (direct child of the sidebar stack) that a visual belongs to.</summary>
+    Control SectionAt(Visual v)
+    {
+        for (; v != null; v = v.GetVisualParent())
+            if (v is Control c && ReferenceEquals(c.GetVisualParent(), SideSections)) return c;
+        return null;
+    }
 
     internal void SetSectionVisible(string id, bool visible)
     {
@@ -55,7 +105,7 @@ public partial class MainWindow
 
     void PinPlace(string path)
     {
-        if (!SafeDirExists(path) || IsRemote(path) || IsTag(path)) { Toast("Only folders on this computer can be added to Places"); return; }
+        if (!SafeDirExists(path) || IsRemote(path) || IsTag(path)) { Toast(Loc.T("Only folders on this computer can be added to Places")); return; }
         path = Norm(path);
         if (IsPinned(path) || Places.Any(p => Same(p.Path, path))) { Toast($"“{Display(path)}” is already in Places"); return; }
         S.CustomPlaces.Add(path);
@@ -84,14 +134,14 @@ public partial class MainWindow
     void BuildPinnedMenu(ContextMenu menu, SideItem s)
     {
         int i = S.CustomPlaces.FindIndex(p => Same(p, s.Path));
-        menu.Items.Add(MI("Open", "", () => OpenSide(s, false)));
-        menu.Items.Add(MI("Open in new tab", "", () => OpenSide(s, true)));
+        menu.Items.Add(MI(Loc.T("Open"), "", () => OpenSide(s, false)));
+        menu.Items.Add(MI(Loc.T("Open in new tab"), "", () => OpenSide(s, true)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Move up", "", () => MovePinned(s.Path, -1), null, i > 0));
-        menu.Items.Add(MI("Move down", "", () => MovePinned(s.Path, 1), null, i >= 0 && i < S.CustomPlaces.Count - 1));
-        menu.Items.Add(MI("Copy path", "", () => SetClipboardText(s.Path)));
+        menu.Items.Add(MI(Loc.T("Move up"), "", () => MovePinned(s.Path, -1), null, i > 0));
+        menu.Items.Add(MI(Loc.T("Move down"), "", () => MovePinned(s.Path, 1), null, i >= 0 && i < S.CustomPlaces.Count - 1));
+        menu.Items.Add(MI(Loc.T("Copy path"), "", () => SetClipboardText(s.Path)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Remove from Places", "", () => UnpinPlace(s.Path)));
+        menu.Items.Add(MI(Loc.T("Remove from Places"), "", () => UnpinPlace(s.Path)));
     }
 
     // =====================================================================
@@ -115,6 +165,31 @@ public partial class MainWindow
 
     internal void SetTheme(string name) => ApplyTheme(name, S.Translucent);
     internal void SetTranslucent(bool on) => ApplyTheme(S.Theme, on);
+
+    /// <summary>Sidebar text/row metrics live in the app resources so the Button.side style and the template pick them up.</summary>
+    internal static void ApplySidebarMetrics(double fontSize, double rowHeight)
+    {
+        var res = Application.Current?.Resources;
+        if (res == null) return;
+        res["SidebarFontSize"] = fontSize;
+        res["SidebarRowHeight"] = rowHeight;
+        res["SidebarGlyphSize"] = Math.Round(fontSize + 1.5, 1);
+        res["SidebarDetailSize"] = Math.Max(8.0, Math.Round(fontSize - 1.5, 1));
+    }
+
+    internal void SetSidebarFontSize(double size)
+    {
+        S.SidebarFontSize = Math.Clamp(Math.Round(size * 2) / 2, 9, 22);
+        ApplySidebarMetrics(S.SidebarFontSize, S.SidebarRowHeight);
+        SaveSoon();
+    }
+
+    internal void SetSidebarRowHeight(double height)
+    {
+        S.SidebarRowHeight = Math.Clamp(Math.Round(height), 22, 64);
+        ApplySidebarMetrics(S.SidebarFontSize, S.SidebarRowHeight);
+        SaveSoon();
+    }
 
     /// <summary>Live while the slider moves: only the colours change, so the window doesn't flicker.</summary>
     internal void SetTransparency(int percent)
@@ -140,6 +215,37 @@ public partial class MainWindow
         ApplySort();
     }
 
+    internal void SetFoldersFirst(bool on)
+    {
+        S.FoldersFirst = on;
+        ApplySort();
+    }
+
+    internal void SetHiddenLast(bool on)
+    {
+        S.HiddenLast = on;
+        ApplySort();
+    }
+
+    /// <summary>Switches the UI language and restarts Orbit so every label is rebuilt in it.</summary>
+    internal void SetLanguage(string code)
+    {
+        code = code == "de" ? "de" : "en";
+        if (S.Language == code) return;
+        S.Language = code;
+        S.Save();
+        Loc.Use(code);
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (exe != null)
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false });
+        }
+        catch { }
+        if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+            desktop.Shutdown();
+    }
+
     internal void SetIconPack(string id)
     {
         if (S.IconPack == id) return;
@@ -150,6 +256,12 @@ public partial class MainWindow
     internal void SetPackThumbnails(bool on)
     {
         S.PackThumbnails = on;
+        RefreshIcons();
+    }
+
+    internal void SetModelThumbnails(bool on)
+    {
+        S.ModelThumbnails = on;
         RefreshIcons();
     }
 
@@ -180,6 +292,6 @@ public partial class MainWindow
     }
 
     internal void OpenConnectDialog() => ShowConnectDialog(null);
-    internal void RedetectNetwork() { RebuildNetwork(); Toast("Cloud folders refreshed"); }
+    internal void RedetectNetwork() { RebuildNetwork(); Toast(Loc.T("Cloud folders refreshed")); }
     internal void SaveSettingsSoon() => SaveSoon();
 }

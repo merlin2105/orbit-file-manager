@@ -49,7 +49,7 @@ public sealed class SpaceWindow : OrbitWindow
         // It gets its own taskbar button instead, opens centred over Orbit, and closes with it.
         main = owner;
         ShowInTaskbar = true;
-        Title = "Disk space";
+        Title = Loc.T("Disk space");
         Width = 1100;
         Height = 760;
         MinWidth = 720;
@@ -80,7 +80,7 @@ public sealed class SpaceWindow : OrbitWindow
         title.Children.Add(max);
         var tsp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         tsp.Children.Add(Ui.Glyph("", 15, "AccentBrush", new Thickness(0, 0, 10, 0)));
-        tsp.Children.Add(new TextBlock { Text = "Disk space", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        tsp.Children.Add(new TextBlock { Text = Loc.T("Disk space"), FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         title.Children.Add(tsp);
         DragArea(title);
         grid.Children.Add(title);
@@ -89,8 +89,8 @@ public sealed class SpaceWindow : OrbitWindow
         var header = new Grid { Margin = new Thickness(32, 6, 32, 10), ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Grid.SetRow(header, 1);
         var hl = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        hl.Children.Add(new TextBlock { Text = "Where your space goes", FontSize = 26, FontWeight = FontWeight.SemiBold });
-        hl.Children.Add(new TextBlock { Text = "See what fills a drive or folder. Click a bubble to see what it is; double-click a folder to look inside.", FontSize = 14, Margin = new Thickness(0, 4, 0, 12), TextWrapping = TextWrapping.Wrap }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
+        hl.Children.Add(new TextBlock { Text = Loc.T("Where your space goes"), FontSize = 26, FontWeight = FontWeight.SemiBold });
+        hl.Children.Add(new TextBlock { Text = Loc.T("See what fills a drive or folder. Click a bubble to see what it is; double-click a folder to look inside."), FontSize = 14, Margin = new Thickness(0, 4, 0, 12), TextWrapping = TextWrapping.Wrap }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
         var pathRow = new StackPanel { Orientation = Orientation.Horizontal };
         upBtn = Ui.Icon("", 15, "Up one level");
         upBtn.Click += (_, _) => Up();
@@ -138,14 +138,14 @@ public sealed class SpaceWindow : OrbitWindow
         footer.Children.Add(statusText);
         var selPanel = new StackPanel { Orientation = Orientation.Horizontal };
         var selText = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 26, 0) };
-        selTitle = new TextBlock { Text = "Nothing selected", FontWeight = FontWeight.SemiBold, FontSize = 15, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis };
+        selTitle = new TextBlock { Text = Loc.T("Nothing selected"), FontWeight = FontWeight.SemiBold, FontSize = 15, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis };
         selSub = new TextBlock { FontSize = 12.5 }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
         selText.Children.Add(selTitle);
         selText.Children.Add(selSub);
         selPanel.Children.Add(selText);
         var showContent = new StackPanel { Orientation = Orientation.Horizontal };
         showContent.Children.Add(Ui.Glyph("", 14, null, new Thickness(0, 0, 10, 0)));
-        showContent.Children.Add(new TextBlock { Text = "Show in Orbit" });
+        showContent.Children.Add(new TextBlock { Text = Loc.T("Show in Orbit") });
         showBtn = Ui.Dlg(null, true);
         showBtn.Content = showContent;
         showBtn.Padding = new Thickness(22, 11);
@@ -214,7 +214,7 @@ public sealed class SpaceWindow : OrbitWindow
         UpdateSelection();
         Redraw();
         scanText.IsVisible = true;
-        scanText.Text = "Scanning…";
+        scanText.Text = Loc.T("Scanning…");
 
         var progress = new Progress<(List<Node> snapshot, long bytes, int files)>(p =>
         {
@@ -467,7 +467,7 @@ public sealed class SpaceWindow : OrbitWindow
                 menu.Items.Add(mi);
             }
             if (n.IsDir) Add("Look inside", "", () => { root = n.Path; Scan(); });
-            Add("Show in Orbit", "", () => { main.Activate(); main.ShowInOrbit(n.Path); });
+            Add(Loc.T("Show in Orbit"), "", () => { main.Activate(); main.ShowInOrbit(n.Path); });
             menu.Open((Control)sender);
             return;
         }
@@ -497,7 +497,7 @@ public sealed class SpaceWindow : OrbitWindow
         }
         else
         {
-            selTitle.Text = "Click a bubble";
+            selTitle.Text = Loc.T("Click a bubble");
             selSub.Text = $"{nodes.Count:N0} items" + (totalFiles > 0 ? $" · {totalFiles:N0} files" : "");
         }
         showBtn.IsEnabled = sel.Count == 1 && !sel[0].IsOther;

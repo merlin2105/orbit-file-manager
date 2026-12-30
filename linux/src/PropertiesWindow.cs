@@ -122,14 +122,14 @@ public sealed class PropertiesWindow : OrbitWindow
             parent = parents.Count == 1 ? parents[0] : "Several folders";
         }
         catch { }
-        if (single) AddRow("Type", first.TypeName + (first.Ext.Length > 0 ? $"  ({first.Ext})" : ""));
-        AddRow("Location", parent ?? "—");
+        if (single) AddRow(Loc.T("Type"), first.TypeName + (first.Ext.Length > 0 ? $"  ({first.Ext})" : ""));
+        AddRow(Loc.T("Location"), parent ?? "—");
 
         // size: files are instant; folders are counted in the background
         long fileBytes = items.Where(i => !i.IsDir && i.Size > 0).Sum(i => i.Size);
         bool needsScan = items.Any(i => i.IsDir);
-        sizeBox = AddRow("Size", needsScan ? "Calculating…" : Bytes(fileBytes));
-        if (needsScan) containsBox = AddRow("Contains", "Calculating…");
+        sizeBox = AddRow(Loc.T("Size"), needsScan ? "Calculating…" : Bytes(fileBytes));
+        if (needsScan) containsBox = AddRow(Loc.T("Contains"), "Calculating…");
 
         if (single)
         {
@@ -138,22 +138,22 @@ public sealed class PropertiesWindow : OrbitWindow
                 try
                 {
                     var info = first.IsDir ? (FileSystemInfo)new DirectoryInfo(first.FullPath) : new FileInfo(first.FullPath);
-                    AddRow("Created", When(info.CreationTime));
-                    AddRow("Modified", When(info.LastWriteTime));
-                    AddRow("Accessed", When(info.LastAccessTime));
+                    AddRow(Loc.T("Created"), When(info.CreationTime));
+                    AddRow(Loc.T("Modified"), When(info.LastWriteTime));
+                    AddRow(Loc.T("Accessed"), When(info.LastAccessTime));
                     if (info.LinkTarget != null) AddRow("Links to", info.LinkTarget);
-                    AddRow("Permissions", Permissions(info));
+                    AddRow(Loc.T("Permissions"), Permissions(info));
                 }
-                catch { AddRow("Modified", When(first.Modified)); }
+                catch { AddRow(Loc.T("Modified"), When(first.Modified)); }
                 TryAddImageInfo(first);
             }
             else
             {
-                AddRow("Modified", When(first.Modified));
+                AddRow(Loc.T("Modified"), When(first.Modified));
                 if (first.InArchive)
                 {
                     AddRow("Packed size", first.IsDir ? "—" : Bytes(first.Packed));
-                    AddRow("Archive", Archives.Parse(first.FullPath).archive);
+                    AddRow(Loc.T("Archive"), Archives.Parse(first.FullPath).archive);
                 }
                 else AddRow("Server", Sftp.Parse(first.FullPath).Host);
             }
@@ -163,10 +163,10 @@ public sealed class PropertiesWindow : OrbitWindow
         var attrPanel = new StackPanel { Margin = new Thickness(22, 4, 22, 0) };
         attrPanel.Children.Add(Ui.Line(new Thickness(0, 0, 0, 14)));
         var attrRow = new StackPanel { Orientation = Orientation.Horizontal };
-        attrRow.Children.Add(new TextBlock { Text = "Attributes", Margin = new Thickness(0, 0, 22, 0), VerticalAlignment = VerticalAlignment.Center }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
-        readOnlyCheck = Ui.Check("Read-only");
+        attrRow.Children.Add(new TextBlock { Text = Loc.T("Attributes"), Margin = new Thickness(0, 0, 22, 0), VerticalAlignment = VerticalAlignment.Center }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
+        readOnlyCheck = Ui.Check(Loc.T("Read-only"));
         readOnlyCheck.Margin = new Thickness(0, 0, 22, 0);
-        hiddenCheck = Ui.Check("Hidden");
+        hiddenCheck = Ui.Check(Loc.T("Hidden"));
         ToolTip.SetTip(hiddenCheck, "On Linux a hidden item's name starts with a dot");
         readOnlyCheck.Click += Attr_Click;
         hiddenCheck.Click += Attr_Click;
@@ -182,14 +182,14 @@ public sealed class PropertiesWindow : OrbitWindow
 
         // buttons
         var buttons = new DockPanel { Margin = new Thickness(22, 20, 22, 20) };
-        var close = Ui.Dlg("Close");
+        var close = Ui.Dlg(Loc.T("Close"));
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.Click += (_, _) => Close();
         DockPanel.SetDock(close, Dock.Right);
         buttons.Children.Add(close);
         if (!remote && single)
         {
-            var sys = Ui.Dlg("System properties…");
+            var sys = Ui.Dlg(Loc.T("System properties…"));
             ToolTip.SetTip(sys, "Your desktop file manager's Properties dialog");
             sys.HorizontalAlignment = HorizontalAlignment.Left;
             sys.Click += (_, _) => main.ShowSystemProperties(items[0].FullPath);
@@ -210,19 +210,19 @@ public sealed class PropertiesWindow : OrbitWindow
         kind.Text = driveKind;
 
         long total = d.Total, free = d.Free, used = Math.Max(0, total - free);
-        AddRow("Type", driveKind);
-        AddRow("File system", d.Fs);
-        if (!string.IsNullOrEmpty(d.Device)) AddRow("Device", d.Device);
-        AddRow("Mount", d.Mount);
+        AddRow(Loc.T("Type"), driveKind);
+        AddRow(Loc.T("File system"), d.Fs);
+        if (!string.IsNullOrEmpty(d.Device)) AddRow(Loc.T("Device"), d.Device);
+        AddRow(Loc.T("Mount"), d.Mount);
 
         var drivePanel = new StackPanel { Margin = new Thickness(22, 2, 22, 4) };
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
 
         var legend = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         legend.Children.Add(LegendRow("AccentBrush", "Used space", used));
-        legend.Children.Add(LegendRow("TrackBrush", "Free space", free));
+        legend.Children.Add(LegendRow("TrackBrush", Loc.T("Free space"), free));
         legend.Children.Add(Ui.Line(new Thickness(0, 6, 0, 10)));
-        legend.Children.Add(LegendRow(null, "Capacity", total));
+        legend.Children.Add(LegendRow(null, Loc.T("Capacity"), total));
         grid.Children.Add(legend);
 
         double frac = total > 0 ? (double)used / total : 0;
@@ -231,13 +231,13 @@ public sealed class PropertiesWindow : OrbitWindow
         if (frac > 0) ring.Children.Add(RingArc(Math.Max(frac, 0.005), "AccentBrush"));
         var pct = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         pct.Children.Add(new TextBlock { Text = $"{frac * 100:0}%", FontSize = 22, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-        pct.Children.Add(new TextBlock { Text = "used", HorizontalAlignment = HorizontalAlignment.Center }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
+        pct.Children.Add(new TextBlock { Text = Loc.T("used"), HorizontalAlignment = HorizontalAlignment.Center }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
         ring.Children.Add(pct);
         Grid.SetColumn(ring, 1);
         grid.Children.Add(ring);
         drivePanel.Children.Add(grid);
 
-        var analyze = Ui.Dlg("Analyze disk space");
+        var analyze = Ui.Dlg(Loc.T("Analyze disk space"));
         analyze.HorizontalAlignment = HorizontalAlignment.Left;
         analyze.Margin = new Thickness(0, 14, 0, 0);
         analyze.Click += (_, _) => { main.OpenSpace(d.Mount); Close(); };
@@ -245,12 +245,12 @@ public sealed class PropertiesWindow : OrbitWindow
         stack.Children.Add(drivePanel);
 
         var buttons = new DockPanel { Margin = new Thickness(22, 20, 22, 20) };
-        var close = Ui.Dlg("Close");
+        var close = Ui.Dlg(Loc.T("Close"));
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.Click += (_, _) => Close();
         DockPanel.SetDock(close, Dock.Right);
         buttons.Children.Add(close);
-        var sys = Ui.Dlg("System properties…");
+        var sys = Ui.Dlg(Loc.T("System properties…"));
         ToolTip.SetTip(sys, "Your desktop file manager's Properties dialog");
         sys.HorizontalAlignment = HorizontalAlignment.Left;
         sys.Click += (_, _) => main.ShowSystemProperties(d.Mount);
@@ -310,7 +310,7 @@ public sealed class PropertiesWindow : OrbitWindow
     {
         if (!new[] { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".ico", ".jfif" }.Contains(f.Ext)) return;
         var (w, h) = Orbit.Render.Dimensions(f.FullPath);
-        if (w > 0) AddRow("Dimensions", $"{w} × {h} pixels");
+        if (w > 0) AddRow(Loc.T("Dimensions"), $"{w} × {h} pixels");
     }
 
     async Task ScanAsync(long baseBytes)

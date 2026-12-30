@@ -36,8 +36,8 @@ public sealed class ServerEntry
     [JsonIgnore]
     public string DisplayName => !string.IsNullOrWhiteSpace(Name) ? Name : Protocol switch
     {
-        "gdrive" => "Google Drive",
-        "dropbox" => "Dropbox",
+        "gdrive" => Loc.T("Google Drive"),
+        "dropbox" => Loc.T("Dropbox"),
         "sftp" => $"{(string.IsNullOrEmpty(User) ? "" : User + "@")}{Host}",
         "webdav" => Host,
         _ => $"{Host}/{(Path ?? "").Replace('\\', '/').Trim('/')}".TrimEnd('/')
@@ -190,7 +190,7 @@ public static class CloudFolders
         var home = Xdg.Home;
 
         Add("OneDrive", System.IO.Path.Combine(home, "OneDrive"));
-        foreach (var n in new[] { "Google Drive", "GoogleDrive", "My Drive", "gdrive" }) Add("Google Drive", System.IO.Path.Combine(home, n));
+        foreach (var n in new[] { Loc.T("Google Drive"), "GoogleDrive", "My Drive", "gdrive" }) Add(Loc.T("Google Drive"), System.IO.Path.Combine(home, n));
 
         // Dropbox writes its folder locations to ~/.dropbox/info.json
         try
@@ -201,11 +201,11 @@ public static class CloudFolders
                 using var doc = JsonDocument.Parse(File.ReadAllText(info));
                 foreach (var acct in doc.RootElement.EnumerateObject())
                     if (acct.Value.ValueKind == JsonValueKind.Object && acct.Value.TryGetProperty("path", out var p))
-                        Add(acct.Name == "business" ? "Dropbox (Business)" : "Dropbox", p.GetString());
+                        Add(acct.Name == "business" ? "Dropbox (Business)" : Loc.T("Dropbox"), p.GetString());
             }
         }
         catch { }
-        Add("Dropbox", System.IO.Path.Combine(home, "Dropbox"));
+        Add(Loc.T("Dropbox"), System.IO.Path.Combine(home, Loc.T("Dropbox")));
         Add("Nextcloud", System.IO.Path.Combine(home, "Nextcloud"));
         Add("ownCloud", System.IO.Path.Combine(home, "ownCloud"));
         Add("MEGA", System.IO.Path.Combine(home, "MEGA"));
@@ -220,7 +220,7 @@ public static class CloudFolders
                 foreach (var d in Directory.GetDirectories(gvfs, "google-drive:*"))
                 {
                     var m = System.Text.RegularExpressions.Regex.Match(System.IO.Path.GetFileName(d), "user=([^,]+)");
-                    Add(m.Success ? $"Google Drive ({m.Groups[1].Value})" : "Google Drive", d);
+                    Add(m.Success ? $"Google Drive ({m.Groups[1].Value})" : Loc.T("Google Drive"), d);
                 }
         }
         catch { }

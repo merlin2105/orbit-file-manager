@@ -35,7 +35,7 @@ public sealed class ConnectDialog : OrbitWindow
     /// <summary>Full "connect to server" form. Pass an entry to edit it.</summary>
     public ConnectDialog(Window owner, ServerEntry edit = null)
     {
-        BuildUi(edit != null ? "Edit server" : "Connect to server");
+        BuildUi(edit != null ? Loc.T("Edit server") : Loc.T("Connect to server"));
         if (edit != null)
         {
             rbSmb.IsChecked = edit.Protocol == "smb";
@@ -50,7 +50,7 @@ public sealed class ConnectDialog : OrbitWindow
             keyBox.Text = edit.KeyFile;
             httpsCheck.IsChecked = edit.Https;
             nameBox.Text = edit.Name;
-            okBtn.Content = "Save and connect";
+            okBtn.Content = Loc.T("Save and connect");
         }
         Proto_Changed();
         Opened += (_, _) => hostBox.Focus();
@@ -75,7 +75,7 @@ public sealed class ConnectDialog : OrbitWindow
     string Proto => rbSftp.IsChecked == true ? "sftp" : rbDav.IsChecked == true ? "webdav"
                   : rbGdrive.IsChecked == true ? "gdrive" : rbDropbox.IsChecked == true ? "dropbox" : "smb";
     bool IsCloud => Proto is "gdrive" or "dropbox";
-    string CloudName => Proto == "gdrive" ? "Google Drive" : "Dropbox";
+    string CloudName => Proto == "gdrive" ? Loc.T("Google Drive") : Loc.T("Dropbox");
 
     static TextBlock Label(string text) => new TextBlock { Text = text, FontSize = 12, Margin = new Thickness(0, 10, 0, 4) }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
 
@@ -99,11 +99,11 @@ public sealed class ConnectDialog : OrbitWindow
         root.Children.Add(message);
 
         fullForm = new StackPanel();
-        rbSmb = Ui.Seg("SMB / Samba", "proto", true);
-        rbSftp = Ui.Seg("SFTP (SSH)", "proto");
-        rbDav = Ui.Seg("WebDAV", "proto");
-        rbGdrive = Ui.Seg("Google Drive", "proto");
-        rbDropbox = Ui.Seg("Dropbox", "proto");
+        rbSmb = Ui.Seg(Loc.T("SMB / Samba"), "proto", true);
+        rbSftp = Ui.Seg(Loc.T("SFTP (SSH)"), "proto");
+        rbDav = Ui.Seg(Loc.T("WebDAV"), "proto");
+        rbGdrive = Ui.Seg(Loc.T("Google Drive"), "proto");
+        rbDropbox = Ui.Seg(Loc.T("Dropbox"), "proto");
         foreach (var r in new[] { rbSmb, rbSftp, rbDav, rbGdrive, rbDropbox }) r.IsCheckedChanged += (_, _) => { if (r.IsChecked == true) Proto_Changed(); };
         var bar = Ui.SegBar(rbSmb, rbSftp, rbDav, rbGdrive, rbDropbox);
         bar.Margin = new Thickness(0, 4, 0, 2);
@@ -134,12 +134,12 @@ public sealed class ConnectDialog : OrbitWindow
         keyPanel = new StackPanel();
         keyPanel.Children.Add(Label("Private key file (optional — ~/.ssh keys are tried automatically)"));
         var keyDock = new DockPanel();
-        var browse = Ui.Dlg("Browse…");
+        var browse = Ui.Dlg(Loc.T("Browse…"));
         browse.MinWidth = 0;
         browse.Margin = new Thickness(8, 0, 0, 0);
         browse.Click += async (_, _) =>
         {
-            var opts = new FilePickerOpenOptions { Title = "Choose a private key", AllowMultiple = false };
+            var opts = new FilePickerOpenOptions { Title = Loc.T("Choose a private key"), AllowMultiple = false };
             try { opts.SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(System.IO.Path.Combine(Xdg.Home, ".ssh")); } catch { }
             var r = await StorageProvider.OpenFilePickerAsync(opts);
             if (r.Count > 0 && r[0].TryGetLocalPath() is { } p) keyBox.Text = p;
@@ -149,7 +149,7 @@ public sealed class ConnectDialog : OrbitWindow
         keyBox = Ui.Field();
         keyDock.Children.Add(keyBox);
         keyPanel.Children.Add(keyDock);
-        httpsCheck = Ui.Check("Use HTTPS", true);
+        httpsCheck = Ui.Check(Loc.T("Use HTTPS"), true);
         httpsCheck.Margin = new Thickness(0, 14, 0, 0);
 
         // Google Drive / Dropbox
@@ -164,13 +164,13 @@ public sealed class ConnectDialog : OrbitWindow
         cloudDetail = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new Thickness(0, 4, 0, 0) }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
         c1.Children.Add(cloudDetail);
         var cbtns = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        cloudOpenBtn = Ui.Dlg("Open in Orbit");
+        cloudOpenBtn = Ui.Dlg(Loc.T("Open in Orbit"));
         cloudOpenBtn.Margin = new Thickness(0, 0, 8, 0);
         cloudOpenBtn.Click += (_, _) => { OpenPath = cloudFolder; Close(true); };
-        cloudGetBtn = Ui.Dlg("Get the desktop app");
+        cloudGetBtn = Ui.Dlg(Loc.T("Get the desktop app"));
         cloudGetBtn.Margin = new Thickness(0, 0, 8, 0);
         cloudGetBtn.Click += (_, _) => AppInfo.OpenUrl(Proto == "gdrive" ? "https://support.google.com/drive/answer/10838124" : "https://www.dropbox.com/install-linux");
-        var recheck = Ui.Dlg("Check again");
+        var recheck = Ui.Dlg(Loc.T("Check again"));
         recheck.Click += (_, _) => RefreshCloud();
         cbtns.Children.Add(cloudOpenBtn);
         cbtns.Children.Add(cloudGetBtn);
@@ -178,14 +178,14 @@ public sealed class ConnectDialog : OrbitWindow
         c1.Children.Add(cbtns);
         cloudPanel.Children.Add(Card(c1));
         var c2 = new StackPanel();
-        c2.Children.Add(new TextBlock { Text = "Or mount it as a folder (advanced)", FontWeight = FontWeight.SemiBold });
+        c2.Children.Add(new TextBlock { Text = Loc.T("Or mount it as a folder (advanced)"), FontWeight = FontWeight.SemiBold });
         rcloneStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new Thickness(0, 4, 0, 0) }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
         c2.Children.Add(rcloneStatus);
         rcloneGetPanel = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        rcloneGetBtn = Ui.Dlg("Get rclone");
+        rcloneGetBtn = Ui.Dlg(Loc.T("Get rclone"));
         rcloneGetBtn.Margin = new Thickness(0, 0, 8, 0);
         rcloneGetBtn.Click += (_, _) => AppInfo.OpenUrl("https://rclone.org/install/");
-        fuseGetBtn = Ui.Dlg("About FUSE");
+        fuseGetBtn = Ui.Dlg(Loc.T("About FUSE"));
         fuseGetBtn.Click += (_, _) => AppInfo.OpenUrl("https://github.com/libfuse/libfuse");
         rcloneGetPanel.Children.Add(rcloneGetBtn);
         rcloneGetPanel.Children.Add(fuseGetBtn);
@@ -216,7 +216,7 @@ public sealed class ConnectDialog : OrbitWindow
         savePanel.Children.Add(Label("Name in sidebar (optional)"));
         nameBox = Ui.Field();
         savePanel.Children.Add(nameBox);
-        saveCheck = Ui.Check("Save to the Network section", true);
+        saveCheck = Ui.Check(Loc.T("Save to the Network section"), true);
         saveCheck.Margin = new Thickness(0, 14, 0, 0);
         savePanel.Children.Add(saveCheck);
         root.Children.Add(savePanel);
@@ -224,9 +224,9 @@ public sealed class ConnectDialog : OrbitWindow
         errorText = new TextBlock { Foreground = new SolidColorBrush(Color.Parse("#F38BA8")), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0), IsVisible = false };
         root.Children.Add(errorText);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0), Spacing = 10 };
-        var cancel = Ui.Dlg("Cancel");
+        var cancel = Ui.Dlg(Loc.T("Cancel"));
         cancel.Click += (_, _) => Close(false);
-        okBtn = Ui.Dlg("Connect", true);
+        okBtn = Ui.Dlg(Loc.T("Connect"), true);
         okBtn.Click += (_, _) => Ok();
         buttons.Children.Add(cancel);
         buttons.Children.Add(okBtn);
@@ -263,7 +263,7 @@ public sealed class ConnectDialog : OrbitWindow
             RefreshCloud();
             return;
         }
-        okBtn.Content = "Connect";
+        okBtn.Content = Loc.T("Connect");
         okBtn.IsEnabled = true;
         ToolTip.SetTip(okBtn, null);
         keyPanel.IsVisible = p == "sftp";
@@ -299,7 +299,7 @@ public sealed class ConnectDialog : OrbitWindow
                 : "Install the Dropbox app for Linux and sign in — Orbit picks up ~/Dropbox automatically. Then press Check again.";
             cloudOpenBtn.IsVisible = false;
             cloudGetBtn.IsVisible = true;
-            cloudGetBtn.Content = Proto == "gdrive" ? "Ways to sync Google Drive" : "Get Dropbox for Linux";
+            cloudGetBtn.Content = Proto == "gdrive" ? "Ways to sync Google Drive" : Loc.T("Get Dropbox for Linux");
         }
 
         var rclone = CloudMount.FindRclone();
@@ -311,7 +311,7 @@ public sealed class ConnectDialog : OrbitWindow
             ? $"rclone and FUSE are installed. “Sign in & mount” opens {CloudName}'s sign-in page in your browser, then mounts it as a folder while Orbit runs."
             : "Needs two free tools: rclone (connects to the cloud) and FUSE (makes it appear as a folder; install fuse3). " +
               (rclone == null && !fuse ? "Neither is installed yet." : rclone == null ? "rclone isn't installed yet." : "FUSE isn't installed yet.");
-        okBtn.Content = "Sign in & mount";
+        okBtn.Content = Loc.T("Sign in & mount");
         okBtn.IsEnabled = rclone != null && fuse;
         ToolTip.SetTip(okBtn, okBtn.IsEnabled ? null : "Install rclone and FUSE first");
     }
@@ -324,7 +324,7 @@ public sealed class ConnectDialog : OrbitWindow
         {
             if (userPanel.IsVisible && string.IsNullOrWhiteSpace(UserName))
             {
-                ShowError("Enter your user name on the server.");
+                ShowError(Loc.T("Enter your user name on the server."));
                 return;
             }
             Password ??= "";

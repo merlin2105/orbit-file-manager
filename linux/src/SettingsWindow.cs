@@ -25,7 +25,7 @@ public sealed class SettingsWindow : OrbitWindow
     readonly StackPanel pageAppearance = new(), pageIcons = new(), pageGeneral = new(), pageNetwork = new(), pageShortcuts = new(), pageAbout = new();
     readonly ScrollViewer pageScroll;
     WrapPanel themeCards, iconCards;
-    CheckBox translucentCheck, thumbCheck;
+    CheckBox translucentCheck, thumbCheck, modelThumbCheck;
     Slider transparencySlider;
     TextBlock transparencyText, keyNote, updateTitle, updateText;
     Border transparencyRow;
@@ -37,7 +37,7 @@ public sealed class SettingsWindow : OrbitWindow
     public SettingsWindow(MainWindow owner, string page = null)
     {
         main = owner;
-        Title = "Settings";
+        Title = Loc.T("Settings");
         Width = 780;
         Height = 560;
         CanResize = false;
@@ -48,7 +48,7 @@ public sealed class SettingsWindow : OrbitWindow
         var nav = new StackPanel { Margin = new Thickness(10, 0, 10, 10) };
         var head = new StackPanel { Orientation = Orientation.Horizontal, Height = 48, Margin = new Thickness(6, 0, 0, 6) };
         head.Children.Add(Ui.Glyph("", 16, "AccentBrush", new Thickness(0, 0, 10, 0)));
-        head.Children.Add(new TextBlock { Text = "Settings", FontSize = 15, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(new TextBlock { Text = Loc.T("Settings"), FontSize = 15, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         DragArea(head);
         nav.Children.Add(head);
         RadioButton Nav(string glyph, string text)
@@ -58,12 +58,12 @@ public sealed class SettingsWindow : OrbitWindow
             nav.Children.Add(r);
             return r;
         }
-        navAppearance = Nav("", "Appearance");
-        navIcons = Nav("", "Icons");
-        navGeneral = Nav("", "General");
-        navNetwork = Nav("", "Network");
-        navShortcuts = Nav("", "Shortcuts");
-        navAbout = Nav("", "About");
+        navAppearance = Nav("", Loc.T("Appearance"));
+        navIcons = Nav("", Loc.T("Icons"));
+        navGeneral = Nav("", Loc.T("General"));
+        navNetwork = Nav("", Loc.T("Network"));
+        navShortcuts = Nav("", Loc.T("Shortcuts"));
+        navAbout = Nav("", Loc.T("About"));
         navBorder.Child = nav;
         root.Children.Add(navBorder);
 
@@ -133,27 +133,27 @@ public sealed class SettingsWindow : OrbitWindow
     void BuildAppearance()
     {
         var p = pageAppearance;
-        p.Children.Add(Ui.H1("Appearance"));
-        p.Children.Add(Ui.Sub("Changes apply instantly and are remembered."));
-        p.Children.Add(Ui.H2("Theme"));
+        p.Children.Add(Ui.H1(Loc.T("Appearance")));
+        p.Children.Add(Ui.Sub(Loc.T("Changes apply instantly and are remembered.")));
+        p.Children.Add(Ui.H2(Loc.T("Theme")));
         themeCards = new WrapPanel();
         p.Children.Add(themeCards);
         BuildThemeCards();
-        p.Children.Add(Ui.H2("Window"));
+        p.Children.Add(Ui.H2(Loc.T("Window")));
         translucentCheck = Ui.Check(null, S.Translucent);
         translucentCheck.Click += (_, _) =>
         {
             main.SetTranslucent(translucentCheck.IsChecked == true);
             transparencyRow.Opacity = S.Translucent ? 1 : 0.6;
         };
-        p.Children.Add(Ui.SettingRow("Translucent window (blur)", "Lets your desktop show through, blurred, where the compositor supports it (KDE Plasma, Hyprland, picom…).", translucentCheck));
+        p.Children.Add(Ui.SettingRow(Loc.T("Translucent window (blur)"), "Lets your desktop show through, blurred, where the compositor supports it (KDE Plasma, Hyprland, picom…).", translucentCheck));
 
         var tr = new StackPanel();
         var top = new DockPanel();
         transparencyText = new TextBlock { Text = $"{S.Transparency}%", FontWeight = FontWeight.SemiBold }.Brush(TextBlock.ForegroundProperty, "AccentBrush");
         DockPanel.SetDock(transparencyText, Dock.Right);
         top.Children.Add(transparencyText);
-        top.Children.Add(new TextBlock { Text = "Transparency" });
+        top.Children.Add(new TextBlock { Text = Loc.T("Transparency") });
         tr.Children.Add(top);
         transparencySlider = new Slider { Minimum = 5, Maximum = 90, Value = S.Transparency, SmallChange = 1, LargeChange = 5, TickFrequency = 1, IsSnapToTickEnabled = true, Margin = new Thickness(0, 6, 0, 0) };
         transparencySlider.PropertyChanged += (_, e) =>
@@ -167,15 +167,42 @@ public sealed class SettingsWindow : OrbitWindow
         };
         tr.Children.Add(transparencySlider);
         var ends = new DockPanel { Margin = new Thickness(0, 2, 0, 0) };
-        var glass = Ui.Sub("Glass");
+        var glass = Ui.Sub(Loc.T("Glass"));
         DockPanel.SetDock(glass, Dock.Right);
         ends.Children.Add(glass);
-        ends.Children.Add(Ui.Sub("Subtle"));
+        ends.Children.Add(Ui.Sub(Loc.T("Subtle")));
         tr.Children.Add(ends);
-        tr.Children.Add(Ui.Sub("How much of your desktop shows through. The sidebar is a little clearer than the file list so names stay easy to read.", new Thickness(0, 6, 0, 0)));
+        tr.Children.Add(Ui.Sub(Loc.T("How much of your desktop shows through. The sidebar is a little clearer than the file list so names stay easy to read."), new Thickness(0, 6, 0, 0)));
         transparencyRow = Ui.Row(tr);
         transparencyRow.Opacity = S.Translucent ? 1 : 0.6;
         p.Children.Add(transparencyRow);
+
+        p.Children.Add(Ui.H2(Loc.T("Sidebar")));
+        p.Children.Add(SliderSetting(Loc.T("Font size"), 9, 22, 0.5, S.SidebarFontSize, " px", v => main.SetSidebarFontSize(v)));
+        p.Children.Add(SliderSetting(Loc.T("Row height"), 22, 64, 1, S.SidebarRowHeight, " px", v => main.SetSidebarRowHeight(v)));
+        p.Children.Add(Ui.Sub(Loc.T("Text size and row height of the places, bookmarks and drives in the sidebar. The shipped look is 13.5 px text in 34 px rows.")));
+    }
+
+    /// <summary>A labelled slider with a live value and a callback, used for the sidebar metrics.</summary>
+    Control SliderSetting(string title, double min, double max, double step, double value, string unit, Action<double> apply)
+    {
+        string Format(double v) => (step < 1 ? v.ToString("0.0") : Math.Round(v).ToString("0")) + unit;
+        var st = new StackPanel();
+        var top = new DockPanel();
+        var val = new TextBlock { Text = Format(value), FontWeight = FontWeight.SemiBold }.Brush(TextBlock.ForegroundProperty, "AccentBrush");
+        DockPanel.SetDock(val, Dock.Right);
+        top.Children.Add(val);
+        top.Children.Add(new TextBlock { Text = title });
+        st.Children.Add(top);
+        var slider = new Slider { Minimum = min, Maximum = max, Value = value, SmallChange = step, LargeChange = step * 2, TickFrequency = step, IsSnapToTickEnabled = true, Margin = new Thickness(0, 6, 0, 0) };
+        slider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty || !ready) return;
+            val.Text = Format(slider.Value);
+            apply(slider.Value);
+        };
+        st.Children.Add(slider);
+        return Ui.Row(st);
     }
 
     void BuildThemeCards()
@@ -245,7 +272,7 @@ public sealed class SettingsWindow : OrbitWindow
                 Width = 166, Margin = new Thickness(0, 0, 12, 12), Padding = new Thickness(8), CornerRadius = new CornerRadius(11),
                 BorderThickness = new Thickness(selected ? 2 : 1), Cursor = new Cursor(StandardCursorType.Hand), Child = stack, Tag = t.Name
             };
-            ToolTip.SetTip(card, t.Name == Themes.WallpaperName ? "Follows your desktop: " + WallpaperTheme.Source + "\nUpdates by itself when pywal or your desktop's accent colour changes." : selected ? "Current theme" : "Use " + t.Name);
+            ToolTip.SetTip(card, t.Name == Themes.WallpaperName ? "Follows your desktop: " + WallpaperTheme.Source + "\nUpdates by itself when pywal or your desktop's accent colour changes." : selected ? Loc.T("Current theme") : "Use " + t.Name);
             card.Brush(Border.BackgroundProperty, "PanelBg").Brush(Border.BorderBrushProperty, selected ? "AccentBrush" : "LineBrush");
             card.PointerReleased += (s, e) => { if (e.InitialPressMouseButton == MouseButton.Left) main.SetTheme((string)((Control)s!).Tag); };
             themeCards.Children.Add(card);
@@ -258,16 +285,19 @@ public sealed class SettingsWindow : OrbitWindow
     void BuildIcons()
     {
         var p = pageIcons;
-        p.Children.Add(Ui.H1("Icons"));
-        p.Children.Add(Ui.Sub("Choose how files and folders look. Packs can also come from any freedesktop icon theme folder."));
-        p.Children.Add(Ui.H2("Icon pack"));
+        p.Children.Add(Ui.H1(Loc.T("Icons")));
+        p.Children.Add(Ui.Sub(Loc.T("Choose how files and folders look. Packs can also come from any freedesktop icon theme folder.")));
+        p.Children.Add(Ui.H2(Loc.T("Icon pack")));
         iconCards = new WrapPanel();
         p.Children.Add(iconCards);
         BuildIconCards();
-        p.Children.Add(Ui.H2("Previews"));
+        p.Children.Add(Ui.H2(Loc.T("Previews")));
         thumbCheck = Ui.Check(null, S.PackThumbnails);
         thumbCheck.Click += (_, _) => main.SetPackThumbnails(thumbCheck.IsChecked == true);
-        p.Children.Add(Ui.SettingRow("Keep photo and video thumbnails", "With an icon pack on, pictures and videos still show a preview in Grid view.", thumbCheck));
+        p.Children.Add(Ui.SettingRow(Loc.T("Keep photo and video thumbnails"), "With an icon pack on, pictures and videos still show a preview in Grid view.", thumbCheck));
+        modelThumbCheck = Ui.Check(null, S.ModelThumbnails);
+        modelThumbCheck.Click += (_, _) => main.SetModelThumbnails(modelThumbCheck.IsChecked == true);
+        p.Children.Add(Ui.SettingRow(Loc.T("3D model thumbnails"), "STL, OBJ, 3MF, glTF and similar files show their preview in Grid view. Turn this off to keep the plain icon.", modelThumbCheck));
     }
 
     void BuildIconCards()
@@ -342,7 +372,7 @@ public sealed class SettingsWindow : OrbitWindow
     async System.Threading.Tasks.Task ChooseIconTheme()
     {
         var start = string.IsNullOrEmpty(S.CustomIconTheme) ? System.IO.Path.Combine(Xdg.Data, "icons") : S.CustomIconTheme;
-        var opts = new FolderPickerOpenOptions { Title = "Choose an icon theme folder (the one with index.theme)", AllowMultiple = false };
+        var opts = new FolderPickerOpenOptions { Title = Loc.T("Choose an icon theme folder (the one with index.theme)"), AllowMultiple = false };
         try { if (Directory.Exists(start)) opts.SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(start); } catch { }
         var r = await StorageProvider.OpenFolderPickerAsync(opts);
         var dir = r.Count > 0 ? r[0].TryGetLocalPath() : null;
@@ -350,7 +380,7 @@ public sealed class SettingsWindow : OrbitWindow
         Cursor = new Cursor(StandardCursorType.Wait);
         var err = main.SetCustomIconTheme(dir);
         Cursor = null;
-        if (err != null) await Dialog.Info(this, "Icon theme", err);
+        if (err != null) await Dialog.Info(this, Loc.T("Icon theme"), err);
     }
 
     // =====================================================================
@@ -359,17 +389,22 @@ public sealed class SettingsWindow : OrbitWindow
     void BuildGeneral()
     {
         var p = pageGeneral;
-        p.Children.Add(Ui.H1("General"));
-        p.Children.Add(Ui.H2("Browsing"));
+        p.Children.Add(Ui.H1(Loc.T("General")));
+        p.Children.Add(Ui.H2(Loc.T("Language")));
+        var langEn = Ui.Seg("English", "lang", (S.Language ?? "en") == "en", "en");
+        var langDe = Ui.Seg("Deutsch", "lang", S.Language == "de", "de");
+        foreach (var r in new[] { langEn, langDe }) r.Click += (s, _) => main.SetLanguage((string)((Control)s!).Tag);
+        p.Children.Add(Ui.SettingRow(Loc.T("Language"), Loc.T("Orbit restarts to apply the new language."), SegIn(langEn, langDe)));
+        p.Children.Add(Ui.H2(Loc.T("Browsing")));
         var hidden = Ui.Check(null, S.ShowHidden);
         hidden.Click += (_, _) => main.SetShowHidden(hidden.IsChecked == true);
-        p.Children.Add(Ui.SettingRow("Show hidden items", "Shortcut: Ctrl+H", hidden));
+        p.Children.Add(Ui.SettingRow(Loc.T("Show hidden items"), Loc.T("Shortcut: Ctrl+H"), hidden));
         var restore = Ui.Check(null, S.RestoreTabs);
         restore.Click += (_, _) => { S.RestoreTabs = restore.IsChecked == true; main.SaveSettingsSoon(); };
-        p.Children.Add(Ui.SettingRow("Reopen my tabs at startup", "Otherwise Orbit starts in your Home folder.", restore));
+        p.Children.Add(Ui.SettingRow(Loc.T("Reopen my tabs at startup"), Loc.T("Otherwise Orbit starts in your Home folder."), restore));
 
-        p.Children.Add(Ui.H2("Sidebar"));
-        p.Children.Add(Ui.Sub("Choose which sections appear in the sidebar. Places is always shown.", new Thickness(0, -4, 0, 10)));
+        p.Children.Add(Ui.H2(Loc.T("Sidebar")));
+        p.Children.Add(Ui.Sub(Loc.T("Choose which sections appear in the sidebar. Places is always shown."), new Thickness(0, -4, 0, 10)));
         sidebarRows = new StackPanel();
         foreach (var (id, label) in MainWindow.SidebarSections)
         {
@@ -379,27 +414,72 @@ public sealed class SettingsWindow : OrbitWindow
             var dock = new DockPanel();
             DockPanel.SetDock(check, Dock.Right);
             dock.Children.Add(check);
-            dock.Children.Add(new TextBlock { Text = "Show " + label, VerticalAlignment = VerticalAlignment.Center });
+            dock.Children.Add(new TextBlock { Text = Loc.T("Show") + " " + label, VerticalAlignment = VerticalAlignment.Center });
             sidebarRows.Children.Add(Ui.Row(dock, new Thickness(14, 9), new Thickness(0, 0, 0, 6)));
         }
         p.Children.Add(sidebarRows);
 
-        p.Children.Add(Ui.H2("View"));
-        var vg = Ui.Seg("Grid", "view", S.ViewMode == "grid", "grid");
-        var vd = Ui.Seg("Details", "view", S.ViewMode == "details", "details");
-        var vc = Ui.Seg("Columns", "view", S.ViewMode == "columns", "columns");
-        var vt = Ui.Seg("Tree", "view", S.ViewMode == "tree", "tree");
+        p.Children.Add(Ui.Sub(Loc.T("Your own sections: drag folders from the file list onto a section in the sidebar to pin them there."), new Thickness(0, 10, 0, 8)));
+        customSectionsPanel = new StackPanel();
+        p.Children.Add(customSectionsPanel);
+        BuildCustomSectionRows();
+        var addSectionBtn = Ui.Dlg(Loc.T("New section"));
+        addSectionBtn.Click += (_, _) => { main.AddCustomSection(); BuildCustomSectionRows(); };
+        p.Children.Add(addSectionBtn);
+
+        p.Children.Add(Ui.H2(Loc.T("View")));
+        var vg = Ui.Seg(Loc.T("Grid"), "view", S.ViewMode == "grid", "grid");
+        var vd = Ui.Seg(Loc.T("Details"), "view", S.ViewMode == "details", "details");
+        var vc = Ui.Seg(Loc.T("Columns"), "view", S.ViewMode == "columns", "columns");
+        var vt = Ui.Seg(Loc.T("Tree"), "view", S.ViewMode == "tree", "tree");
         foreach (var r in new[] { vg, vd, vc, vt }) r.Click += (s, _) => main.SetViewMode((string)((Control)s!).Tag);
-        p.Children.Add(Ui.SettingRow("Layout", null, SegIn(vg, vd, vc, vt)));
-        var sn = Ui.Seg("Name", "sort", S.SortBy == "name", "name");
-        var sd = Ui.Seg("Date", "sort", S.SortBy == "date", "date");
-        var ss = Ui.Seg("Size", "sort", S.SortBy == "size", "size");
-        var st = Ui.Seg("Type", "sort", S.SortBy == "type", "type");
+        p.Children.Add(Ui.SettingRow(Loc.T("Layout"), null, SegIn(vg, vd, vc, vt)));
+        var sn = Ui.Seg(Loc.T("Name"), "sort", S.SortBy == "name", "name");
+        var sd = Ui.Seg(Loc.T("Date"), "sort", S.SortBy == "date", "date");
+        var ss = Ui.Seg(Loc.T("Size"), "sort", S.SortBy == "size", "size");
+        var st = Ui.Seg(Loc.T("Type"), "sort", S.SortBy == "type", "type");
         foreach (var r in new[] { sn, sd, ss, st }) r.Click += (s, _) => main.SetSort((string)((Control)s!).Tag, S.SortDesc);
-        p.Children.Add(Ui.SettingRow("Sort by", null, SegIn(sn, sd, ss, st)));
+        p.Children.Add(Ui.SettingRow(Loc.T("Sort by"), null, SegIn(sn, sd, ss, st)));
         var desc = Ui.Check(null, S.SortDesc);
         desc.Click += (_, _) => main.SetSort(S.SortBy, desc.IsChecked == true);
-        p.Children.Add(Ui.SettingRow("Sort descending", null, desc));
+        p.Children.Add(Ui.SettingRow(Loc.T("Sort descending"), null, desc));
+        var foldersFirst = Ui.Check(null, S.FoldersFirst);
+        foldersFirst.Click += (_, _) => main.SetFoldersFirst(foldersFirst.IsChecked == true);
+        p.Children.Add(Ui.SettingRow(Loc.T("Folders first"), Loc.T("Folders stay above files, whatever the sort direction."), foldersFirst));
+        var hiddenLast = Ui.Check(null, S.HiddenLast);
+        hiddenLast.Click += (_, _) => main.SetHiddenLast(hiddenLast.IsChecked == true);
+        p.Children.Add(Ui.SettingRow(Loc.T("Hidden items last"), Loc.T("Hidden files and folders come after everything else."), hiddenLast));
+    }
+
+    StackPanel customSectionsPanel;
+
+    /// <summary>One row per user-made sidebar section: name field + delete button.</summary>
+    void BuildCustomSectionRows()
+    {
+        if (customSectionsPanel == null) return;
+        customSectionsPanel.Children.Clear();
+        foreach (var cs in S.CustomSections.ToList())
+        {
+            var section = cs;
+            var name = Ui.Field(section.Name);
+            name.TextChanged += (_, _) => main.RenameCustomSection(section.Id, name.Text);
+            ToolTip.SetTip(name, Loc.T("Name of the section"));
+            var del = Ui.Icon("\ue74d", 14, Loc.T("Delete section"));
+            del.Click += (_, _) => { main.RemoveCustomSection(section.Id); BuildCustomSectionRows(); };
+            var dock = new DockPanel();
+            DockPanel.SetDock(del, Dock.Right);
+            dock.Children.Add(del);
+            var count = new TextBlock
+            {
+                Text = section.Paths.Count + " " + Loc.T("folders"),
+                Foreground = this.FindResource("MutedBrush") as IBrush,
+                FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 10, 0)
+            };
+            DockPanel.SetDock(count, Dock.Right);
+            dock.Children.Add(count);
+            dock.Children.Add(name);
+            customSectionsPanel.Children.Add(Ui.Row(dock, new Thickness(14, 9), new Thickness(0, 0, 0, 6)));
+        }
     }
 
     static Border SegIn(params RadioButton[] b)
@@ -415,18 +495,18 @@ public sealed class SettingsWindow : OrbitWindow
     void BuildNetwork()
     {
         var p = pageNetwork;
-        p.Children.Add(Ui.H1("Network"));
-        p.Children.Add(Ui.Sub("Saved servers live in the sidebar's Network section — right-click one to edit, disconnect or remove it."));
+        p.Children.Add(Ui.H1(Loc.T("Network")));
+        p.Children.Add(Ui.Sub(Loc.T("Saved servers live in the sidebar's Network section — right-click one to edit, disconnect or remove it.")));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0), Spacing = 10 };
-        var connect = Ui.Dlg("Connect to server…");
+        var connect = Ui.Dlg(Loc.T("Connect to server…"));
         connect.Click += (_, _) => { Close(); main.OpenConnectDialog(); };
-        var redetect = Ui.Dlg("Re-detect cloud folders");
+        var redetect = Ui.Dlg(Loc.T("Re-detect cloud folders"));
         redetect.Click += (_, _) => main.RedetectNetwork();
         buttons.Children.Add(connect);
         buttons.Children.Add(redetect);
         p.Children.Add(buttons);
-        p.Children.Add(Ui.H2("Trusted SSH servers"));
-        p.Children.Add(Ui.Sub("Orbit remembers each server's identity the first time you connect and warns you if it changes. Forget a server if it was reinstalled.", new Thickness(0, 0, 0, 10)));
+        p.Children.Add(Ui.H2(Loc.T("Trusted SSH servers")));
+        p.Children.Add(Ui.Sub(Loc.T("Orbit remembers each server's identity the first time you connect and warns you if it changes. Forget a server if it was reinstalled."), new Thickness(0, 0, 0, 10)));
         knownHostsPanel = new StackPanel();
         p.Children.Add(knownHostsPanel);
         BuildKnownHosts();
@@ -438,14 +518,14 @@ public sealed class SettingsWindow : OrbitWindow
         knownHostsPanel.Children.Clear();
         if (S.KnownHosts.Count == 0)
         {
-            knownHostsPanel.Children.Add(Ui.Sub("None yet — they appear here after your first SFTP connection."));
+            knownHostsPanel.Children.Add(Ui.Sub(Loc.T("None yet — they appear here after your first SFTP connection.")));
             return;
         }
         foreach (var kv in S.KnownHosts.OrderBy(k => k.Key))
         {
             var host = kv.Key;
             var dock = new DockPanel();
-            var forget = Ui.Dlg("Forget");
+            var forget = Ui.Dlg(Loc.T("Forget"));
             forget.MinWidth = 0;
             forget.Click += (_, _) =>
             {
@@ -475,7 +555,7 @@ public sealed class SettingsWindow : OrbitWindow
     {
         var p = pageShortcuts;
         var head = new DockPanel();
-        var reset = Ui.Dlg("Reset all");
+        var reset = Ui.Dlg(Loc.T("Reset all"));
         reset.VerticalAlignment = VerticalAlignment.Center;
         reset.Click += (_, _) =>
         {
@@ -483,22 +563,22 @@ public sealed class SettingsWindow : OrbitWindow
             MainWindow.ResetShortcuts();
             main.SaveSettingsSoon();
             BuildShortcutRows();
-            keyNote.Text = "All shortcuts are back to their defaults.";
+            keyNote.Text = Loc.T("All shortcuts are back to their defaults.");
             keyNote.IsVisible = true;
         };
         DockPanel.SetDock(reset, Dock.Right);
         head.Children.Add(reset);
-        head.Children.Add(Ui.H1("Keyboard shortcuts"));
+        head.Children.Add(Ui.H1(Loc.T("Keyboard shortcuts")));
         p.Children.Add(head);
-        p.Children.Add(Ui.Sub("Click a shortcut, then press the new keys. Esc cancels, Backspace removes it."));
+        p.Children.Add(Ui.Sub(Loc.T("Click a shortcut, then press the new keys. Esc cancels, Backspace removes it.")));
         keyNote = Ui.Sub("", new Thickness(0, 6, 0, 0)).Brush(TextBlock.ForegroundProperty, "AccentBrush");
         keyNote.IsVisible = false;
         p.Children.Add(keyNote);
         shortcutRows = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
         p.Children.Add(shortcutRows);
         BuildShortcutRows();
-        p.Children.Add(Ui.H2("Fixed"));
-        p.Children.Add(Ui.Sub("Built in, so they always work the same way.", new Thickness(0, -4, 0, 8)));
+        p.Children.Add(Ui.H2(Loc.T("Fixed")));
+        p.Children.Add(Ui.Sub(Loc.T("Built in, so they always work the same way."), new Thickness(0, -4, 0, 8)));
         var mono = (FontFamily)Application.Current!.FindResource("MonoFont")!;
         foreach (var (label, keys) in MainWindow.FixedShortcuts)
         {
@@ -531,10 +611,10 @@ public sealed class SettingsWindow : OrbitWindow
             var btn = new Button
             {
                 Classes = { "dlg" }, MinWidth = 170, Padding = new Thickness(12, 5), Tag = s.Id, Focusable = false,
-                Content = capturing ? new TextBlock { Text = "Press keys…", FontStyle = FontStyle.Italic }
+                Content = capturing ? new TextBlock { Text = Loc.T("Press keys…"), FontStyle = FontStyle.Italic }
                                     : new TextBlock { Text = MainWindow.PrettyGesture(gesture), FontFamily = mono, FontSize = 12.5 }
             };
-            ToolTip.SetTip(btn, custom ? $"Changed from {MainWindow.PrettyGesture(s.Default)} — click to change" : "Click, then press the new keys");
+            ToolTip.SetTip(btn, custom ? $"Changed from {MainWindow.PrettyGesture(s.Default)} — click to change" : Loc.T("Click, then press the new keys"));
             if (custom || capturing) btn.Brush(Button.BorderBrushProperty, "AccentBrush");
             btn.Click += (sender, _) =>
             {
@@ -613,16 +693,16 @@ public sealed class SettingsWindow : OrbitWindow
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = "Orbit", FontSize = 26, FontWeight = FontWeight.SemiBold });
         text.Children.Add(Ui.Sub($"Version {AppInfo.VersionText}  ·  .NET {Environment.Version.ToString(2)}  ·  {(Environment.Is64BitProcess ? "64-bit" : "32-bit")}  ·  Linux"));
-        text.Children.Add(Ui.Sub("A fast, modern file manager for Linux.", new Thickness(0, 2, 0, 0)));
+        text.Children.Add(Ui.Sub(Loc.T("A fast, modern file manager for Linux."), new Thickness(0, 2, 0, 0)));
         var hero = new DockPanel();
         hero.Children.Add(logo);
         hero.Children.Add(text);
         p.Children.Add(Ui.Row(hero, new Thickness(24, 22), new Thickness(0, 4, 0, 8)));
 
-        p.Children.Add(Ui.H2("Updates"));
-        updateBtn = Ui.Dlg("Check for updates");
-        updateTitle = new TextBlock { Text = "Check whether a newer Orbit is available" };
-        updateText = Ui.Sub("Looks at the latest release on GitHub.");
+        p.Children.Add(Ui.H2(Loc.T("Updates")));
+        updateBtn = Ui.Dlg(Loc.T("Check for updates"));
+        updateTitle = new TextBlock { Text = Loc.T("Check whether a newer Orbit is available") };
+        updateText = Ui.Sub(Loc.T("Looks at the latest release on GitHub."));
         var udock = new DockPanel();
         updateBtn.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(updateBtn, Dock.Right);
@@ -636,20 +716,20 @@ public sealed class SettingsWindow : OrbitWindow
         {
             if (updateDownloadUrl != null) { AppInfo.OpenUrl(updateDownloadUrl); return; }
             updateBtn.IsEnabled = false;
-            updateBtn.Content = "Checking…";
+            updateBtn.Content = Loc.T("Checking…");
             var r = await AppInfo.CheckForUpdateAsync();
             updateBtn.IsEnabled = true;
-            updateTitle.Text = r.UpdateAvailable ? "Update available" : "Check whether a newer Orbit is available";
+            updateTitle.Text = r.UpdateAvailable ? "Update available" : Loc.T("Check whether a newer Orbit is available");
             updateText.Text = r.Message;
             if (r.UpdateAvailable && r.DownloadUrl != null)
             {
                 updateDownloadUrl = r.DownloadUrl;
                 updateBtn.Content = "Download " + r.LatestVersion;
             }
-            else updateBtn.Content = "Check again";
+            else updateBtn.Content = Loc.T("Check again");
         };
 
-        p.Children.Add(Ui.H2("Project"));
+        p.Children.Add(Ui.H2(Loc.T("Project")));
         var links = new WrapPanel();
         Button Link(string glyph, string label, Action click)
         {
@@ -665,7 +745,7 @@ public sealed class SettingsWindow : OrbitWindow
         }
         if (AppInfo.HasRepo)
         {
-            Link("", "GitHub repository", () => AppInfo.OpenUrl(AppInfo.RepoUrl));
+            Link("", Loc.T("GitHub repository"), () => AppInfo.OpenUrl(AppInfo.RepoUrl));
             Link("", "Report a bug", () => AppInfo.OpenUrl(AppInfo.RepoUrl.TrimEnd('/') + "/issues/new"));
         }
         if (AppInfo.CoffeeUrl.Length > 0)
@@ -683,8 +763,8 @@ public sealed class SettingsWindow : OrbitWindow
         });
         p.Children.Add(links);
 
-        p.Children.Add(Ui.H2("Credits"));
-        var credits = Ui.Sub("SSH.NET — SFTP support (MIT)\n" +
+        p.Children.Add(Ui.H2(Loc.T("Credits")));
+        var credits = Ui.Sub(Loc.T("SSH.NET — SFTP support (MIT)\n") +
                              "SharpCompress — archives (MIT)\n" +
                              "Avalonia and Svg.Skia — interface and SVG rendering (MIT)\n" +
                              "Material Icon Theme by Philipp Kief and contributors — file icons (MIT)\n" +

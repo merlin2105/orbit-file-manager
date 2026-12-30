@@ -40,19 +40,19 @@ public sealed class ConvertWindow : OrbitWindow
         files = paths;
         kind = Converter.KindOf(paths[0]);
         ffmpeg = Converter.FindFfmpeg();
-        Title = "Convert";
+        Title = Loc.T("Convert");
         Width = 720;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !running) Close(); };
 
         var root = new StackPanel();
-        root.Children.Add(Ui.TitleBar(this, "", "Convert", out _, out _, () => { if (!running) Close(); }));
+        root.Children.Add(Ui.TitleBar(this, "", Loc.T("Convert"), out _, out _, () => { if (!running) Close(); }));
         var body = new StackPanel { Margin = new Thickness(32, 4, 32, 26) };
-        body.Children.Add(new TextBlock { Text = "Convert anything", FontSize = 24, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+        body.Children.Add(new TextBlock { Text = Loc.T("Convert anything"), FontSize = 24, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
         body.Children.Add(new TextBlock
         {
-            Text = kind switch { "image" => "Pictures, converted on this computer.", "video" => "Video, converted on this computer with ffmpeg.", _ => "Audio, converted on this computer with ffmpeg." },
+            Text = kind switch { "image" => "Pictures, converted on this computer.", "video" => "Video, converted on this computer with ffmpeg.", _ => Loc.T("Audio, converted on this computer with ffmpeg.") },
             FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 18)
         }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
 
@@ -79,7 +79,7 @@ public sealed class ConvertWindow : OrbitWindow
         // options
         var imageOptions = new StackPanel { Margin = new Thickness(0, 14, 0, 0), IsVisible = kind == "image" };
         qualityRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-        var ql = new TextBlock { Text = "Quality", Width = 90, VerticalAlignment = VerticalAlignment.Center }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
+        var ql = new TextBlock { Text = Loc.T("Quality"), Width = 90, VerticalAlignment = VerticalAlignment.Center }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
         DockPanel.SetDock(ql, Dock.Left);
         qualityRow.Children.Add(ql);
         qualityText = new TextBlock { Width = 44, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Text = "82" };
@@ -95,10 +95,10 @@ public sealed class ConvertWindow : OrbitWindow
         qualityRow.Children.Add(qualitySlider);
         imageOptions.Children.Add(qualityRow);
         var sizeRow = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
-        var sl = new TextBlock { Text = "Size", Width = 90, VerticalAlignment = VerticalAlignment.Center }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
+        var sl = new TextBlock { Text = Loc.T("Size"), Width = 90, VerticalAlignment = VerticalAlignment.Center }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
         DockPanel.SetDock(sl, Dock.Left);
         sizeRow.Children.Add(sl);
-        var sizes = new[] { Ui.Seg("Original", "size", true, "0"), Ui.Seg("Max 3840 px", "size", false, "3840"), Ui.Seg("Max 1920 px", "size", false, "1920"), Ui.Seg("Max 1280 px", "size", false, "1280") };
+        var sizes = new[] { Ui.Seg(Loc.T("Original"), "size", true, "0"), Ui.Seg(Loc.T("Max 3840 px"), "size", false, "3840"), Ui.Seg(Loc.T("Max 1920 px"), "size", false, "1920"), Ui.Seg(Loc.T("Max 1280 px"), "size", false, "1280") };
         foreach (var r in sizes) r.Click += (s, _) => { maxSide = int.Parse((string)((Control)s!).Tag); EstimateAsync(); };
         sizeRow.Children.Add(Ui.SegBar(sizes));
         imageOptions.Children.Add(sizeRow);
@@ -107,7 +107,7 @@ public sealed class ConvertWindow : OrbitWindow
         if (kind != "image" && ffmpeg == null)
         {
             var note = new DockPanel();
-            var get = Ui.Dlg("Get ffmpeg");
+            var get = Ui.Dlg(Loc.T("Get ffmpeg"));
             get.VerticalAlignment = VerticalAlignment.Center;
             get.Click += (_, _) => AppInfo.OpenUrl("https://ffmpeg.org/download.html#build-linux");
             DockPanel.SetDock(get, Dock.Right);
@@ -121,9 +121,9 @@ public sealed class ConvertWindow : OrbitWindow
         statusText = new TextBlock { Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
         body.Children.Add(statusText);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0), Spacing = 10 };
-        var close = Ui.Dlg("Close");
+        var close = Ui.Dlg(Loc.T("Close"));
         close.Click += (_, _) => { if (!running) Close(); };
-        convertBtn = Ui.Dlg("Convert", true);
+        convertBtn = Ui.Dlg(Loc.T("Convert"), true);
         convertBtn.Click += (_, _) => Convert_Click();
         buttons.Children.Add(close);
         buttons.Children.Add(convertBtn);

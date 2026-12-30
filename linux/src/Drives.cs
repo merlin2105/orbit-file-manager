@@ -40,8 +40,8 @@ public static class Drives
             labels.TryGetValue(dev, out var label);
             bool removable = IsRemovable(dev) || mount.StartsWith("/run/media/") || mount.StartsWith("/media/");
             bool optical = fs is "iso9660" or "udf" || Path.GetFileName(dev).StartsWith("sr");
-            string name = mount == "/" ? (label ?? "File System") : !string.IsNullOrEmpty(label) ? label : Path.GetFileName(mount);
-            if (mount == Xdg.Home) name = "Home";
+            string name = mount == "/" ? (label ?? Loc.T("File System")) : !string.IsNullOrEmpty(label) ? label : Path.GetFileName(mount);
+            if (mount == Xdg.Home) name = Loc.T("Home");
             var d = new Drive(mount, name, label, dev, fs, removable, optical, net, free, total);
             if (!net)
             {

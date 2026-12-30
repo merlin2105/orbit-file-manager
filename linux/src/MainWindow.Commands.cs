@@ -20,19 +20,19 @@ public partial class MainWindow
 
     static readonly (string Id, string Label, string Glyph, string[] Exts)[] Kinds =
     {
-        ("folders", "Folders", "", null),
-        ("documents", "Documents", "", new[] { ".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".md", ".xls", ".xlsx", ".csv", ".ods", ".ppt", ".pptx", ".odp", ".epub", ".pages", ".numbers", ".key" }),
-        ("images", "Pictures", "", new[] { ".jpg", ".jpeg", ".jfif", ".png", ".gif", ".bmp", ".webp", ".heic", ".heif", ".avif", ".tif", ".tiff", ".ico", ".svg", ".psd", ".raw", ".cr2", ".nef", ".arw", ".dng", ".xcf", ".kra" }),
-        ("videos", "Videos", "", new[] { ".mp4", ".mkv", ".mov", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".3gp", ".ogv" }),
-        ("music", "Music", "", new[] { ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".aiff", ".mid" }),
-        ("archives", "Archives", "", new[] { ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".iso", ".cab", ".deb", ".rpm" }),
-        ("code", "Code", "", new[] { ".cs", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".py", ".java", ".kt", ".cpp", ".cc", ".c", ".h", ".hpp", ".go", ".rs", ".rb", ".php", ".swift", ".dart", ".lua", ".html", ".htm", ".css", ".scss", ".json", ".xml", ".xaml", ".yaml", ".yml", ".toml", ".sh", ".ps1", ".bat", ".cmd", ".sql", ".vue", ".svelte", ".csproj", ".sln" }),
-        ("apps", "Apps and shortcuts", "", new[] { ".desktop", ".appimage", ".flatpakref", ".run", ".sh", ".exe", ".msi" }),
+        ("folders", Loc.T("Folders"), "", null),
+        ("documents", Loc.T("Documents"), "", new[] { ".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".md", ".xls", ".xlsx", ".csv", ".ods", ".ppt", ".pptx", ".odp", ".epub", ".pages", ".numbers", ".key" }),
+        ("images", Loc.T("Pictures"), "", new[] { ".jpg", ".jpeg", ".jfif", ".png", ".gif", ".bmp", ".webp", ".heic", ".heif", ".avif", ".tif", ".tiff", ".ico", ".svg", ".psd", ".raw", ".cr2", ".nef", ".arw", ".dng", ".xcf", ".kra" }),
+        ("videos", Loc.T("Videos"), "", new[] { ".mp4", ".mkv", ".mov", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".3gp", ".ogv" }),
+        ("music", Loc.T("Music"), "", new[] { ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".aiff", ".mid" }),
+        ("archives", Loc.T("Archives"), "", new[] { ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".iso", ".cab", ".deb", ".rpm" }),
+        ("code", Loc.T("Code"), "", new[] { ".cs", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".py", ".java", ".kt", ".cpp", ".cc", ".c", ".h", ".hpp", ".go", ".rs", ".rb", ".php", ".swift", ".dart", ".lua", ".html", ".htm", ".css", ".scss", ".json", ".xml", ".xaml", ".yaml", ".yml", ".toml", ".sh", ".ps1", ".bat", ".cmd", ".sql", ".vue", ".svelte", ".csproj", ".sln" }),
+        ("apps", Loc.T("Apps and shortcuts"), "", new[] { ".desktop", ".appimage", ".flatpakref", ".run", ".sh", ".exe", ".msi" }),
     };
 
     static readonly (string Id, string Label)[] DateFilters =
     {
-        ("today", "Today"), ("yesterday", "Yesterday"), ("week", "Last 7 days"), ("month", "Last 30 days"), ("year", "This year"), ("older", "Older than a year"),
+        ("today", Loc.T("Today")), ("yesterday", Loc.T("Yesterday")), ("week", Loc.T("Last 7 days")), ("month", Loc.T("Last 30 days")), ("year", Loc.T("This year")), ("older", Loc.T("Older than a year")),
     };
 
     bool PassesFilters(FileItem f)
@@ -88,7 +88,7 @@ public partial class MainWindow
         var parts = new List<string>();
         if (filterKind != null) parts.Add(Kinds.First(k => k.Id == filterKind).Label);
         if (filterDate != null) parts.Add(DateFilters.First(d => d.Id == filterDate).Label);
-        CmdFilterText.Text = parts.Count == 0 ? "Filter" : string.Join(" · ", parts);
+        CmdFilterText.Text = parts.Count == 0 ? Loc.T("Filter") : string.Join(" · ", parts);
         if (parts.Count == 0) CmdFilter.Bind(ForegroundProperty, CmdFilter.GetResourceObservable("TextBrush"));
         else CmdFilter.Bind(ForegroundProperty, CmdFilter.GetResourceObservable("AccentBrush"));
     }
@@ -112,7 +112,7 @@ public partial class MainWindow
         CmdShare.IsEnabled = n > 0 && !anyRemote;
         CmdDelete.IsEnabled = n > 0;
         CmdProps.IsEnabled = !tag || n > 0;
-        ToolTip.SetTip(CmdShare, anyRemote ? "Download server files first to share them" : "Share");
+        ToolTip.SetTip(CmdShare, anyRemote ? Loc.T("Download server files first to share them") : Loc.T("Share"));
         CmdViewGlyph.Text = ViewGlyph(S.ViewMode);
     }
 
@@ -146,13 +146,13 @@ public partial class MainWindow
     void CmdNew_Click(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu();
-        menu.Items.Add(MI("Folder", "", NewFolder, "Ctrl+Shift+N"));
+        menu.Items.Add(MI(Loc.T("Folder"), "", NewFolder, "Ctrl+Shift+N"));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Text document", "", () => CreateNew(false, "New Text Document", ".txt")));
-        menu.Items.Add(MI("Markdown document", "", () => CreateNew(false, "New Document", ".md")));
-        menu.Items.Add(MI("JSON file", "", () => CreateNew(false, "new", ".json")));
-        menu.Items.Add(MI("HTML page", "", () => CreateNew(false, "index", ".html")));
-        menu.Items.Add(MI("Shell script", "", () => CreateScript()));
+        menu.Items.Add(MI(Loc.T("Text document"), "", () => CreateNew(false, "New Text Document", ".txt")));
+        menu.Items.Add(MI(Loc.T("Markdown document"), "", () => CreateNew(false, "New Document", ".md")));
+        menu.Items.Add(MI(Loc.T("JSON file"), "", () => CreateNew(false, "new", ".json")));
+        menu.Items.Add(MI(Loc.T("HTML page"), "", () => CreateNew(false, "index", ".html")));
+        menu.Items.Add(MI(Loc.T("Shell script"), "", () => CreateScript()));
         OpenMenu(menu, (Control)sender, true);
     }
 
@@ -192,40 +192,43 @@ public partial class MainWindow
         foreach (var (id, label, glyph) in ViewModes)
         {
             var mode = id;
-            var shortcut = PrettyGesture(GestureFor(mode + "View"));
+            var shortcut = PrettyGesture(GestureFor(mode + Loc.T("View")));
             var mi = MI(label + (mode switch { "grid" => " (thumbnails, colour tags)", "details" => " (metadata, sorting)", "columns" => " (Miller columns)", _ => " (folder hierarchy)" }),
                         glyph, () => { SetView(mode); UpdateCommandBar(); }, shortcut == "Not set" ? null : shortcut);
             mi.IsTicked = S.ViewMode == mode;
             menu.Items.Add(mi);
         }
-        var split = MI("Split view (second pane)", "", ToggleSplit, PrettyGesture(GestureFor("split")));
+        var split = MI(Loc.T("Split view (second pane)"), "", ToggleSplit, PrettyGesture(GestureFor("split")));
         split.IsTicked = SplitOpen;
-        split.TipText = "Tip: drag a tab onto the right half of the window to split";
+        split.TipText = Loc.T("Tip: drag a tab onto the right half of the window to split");
         menu.Items.Add(new Separator());
         menu.Items.Add(split);
         menu.Items.Add(new Separator());
-        var hidden = MI("Hidden items", "", ToggleHidden, "Ctrl+H");
+        var hidden = MI(Loc.T("Hidden items"), "", ToggleHidden, "Ctrl+H");
         hidden.IsTicked = S.ShowHidden;
         menu.Items.Add(hidden);
         if (IconPack.IsActive)
         {
-            var thumbs = MI("Photo and video thumbnails", "", () => SetPackThumbnails(!S.PackThumbnails));
+            var thumbs = MI(Loc.T("Photo and video thumbnails"), "", () => SetPackThumbnails(!S.PackThumbnails));
             thumbs.IsTicked = S.PackThumbnails;
             menu.Items.Add(thumbs);
         }
-        var side = MI("Sidebar", "", () => ToggleSidebar_Click(null, null));
+        var models = MI(Loc.T("3D model thumbnails"), "", () => SetModelThumbnails(!S.ModelThumbnails));
+        models.IsTicked = S.ModelThumbnails;
+        menu.Items.Add(models);
+        var side = MI(Loc.T("Sidebar"), "", () => ToggleSidebar_Click(null, null));
         side.IsTicked = !S.SidebarCollapsed;
         menu.Items.Add(side);
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Preview selected", "", TogglePreview, "Space", ActiveList.SelectedItems?.Count > 0));
-        menu.Items.Add(MI("Icons and theme…", "", () => OpenSettings(null)));
+        menu.Items.Add(MI(Loc.T("Preview selected"), "", TogglePreview, "Space", ActiveList.SelectedItems?.Count > 0));
+        menu.Items.Add(MI(Loc.T("Icons and theme…"), "", () => OpenSettings(null)));
         OpenMenu(menu, (Control)sender, true);
     }
 
     void CmdFilter_Click(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu();
-        var kind = MI("Kind", "", null);
+        var kind = MI(Loc.T("Kind"), "", null);
         foreach (var k in Kinds)
         {
             var id = k.Id;
@@ -234,7 +237,7 @@ public partial class MainWindow
             kind.Items.Add(mi);
         }
         menu.Items.Add(kind);
-        var date = MI("Date modified", "", null);
+        var date = MI(Loc.T("Date modified"), "", null);
         foreach (var d in DateFilters)
         {
             var id = d.Id;
@@ -244,8 +247,8 @@ public partial class MainWindow
         }
         menu.Items.Add(date);
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Filter by name…", "", OpenSearch, "Ctrl+F"));
-        menu.Items.Add(MI("Clear filters", "", () => SetFilter(null, null), null, FiltersActive));
+        menu.Items.Add(MI(Loc.T("Filter by name…"), "", OpenSearch, "Ctrl+F"));
+        menu.Items.Add(MI(Loc.T("Clear filters"), "", () => SetFilter(null, null), null, FiltersActive));
         OpenMenu(menu, (Control)sender, true);
     }
 
@@ -254,19 +257,20 @@ public partial class MainWindow
         var menu = new ContextMenu();
         var list = ActiveList;
         bool local = current != null && !IsTag(current.Path) && !IsRemote(current.Path);
-        menu.Items.Add(MI("Select all", "", () => list.SelectAll(), "Ctrl+A"));
-        menu.Items.Add(MI("Select none", "", () => list.UnselectAll(), "Esc"));
-        menu.Items.Add(MI("Invert selection", "", () => InvertSelection(list)));
+        menu.Items.Add(MI(Loc.T("Select all"), "", () => list.SelectAll(), "Ctrl+A"));
+        menu.Items.Add(MI(Loc.T("Select none"), "", () => list.UnselectAll(), "Esc"));
+        menu.Items.Add(MI(Loc.T("Invert selection"), "", () => InvertSelection(list)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Copy path", "", () => CopyPaths(Selected().Select(f => f.FullPath).DefaultIfEmpty(current?.Path)), "Ctrl+Shift+C"));
-        menu.Items.Add(MI("Add to Dropzone", "", () => AddToDropzone(Selected().Select(f => f.FullPath)), null, Selected().Count > 0 && local));
+        menu.Items.Add(MI(Loc.T("Copy path"), "", () => CopyPaths(Selected().Select(f => f.FullPath).DefaultIfEmpty(current?.Path)), "Ctrl+Shift+C"));
+        menu.Items.Add(MI(Loc.T("Add to Dropzone"), "", () => AddToDropzone(Selected().Select(f => f.FullPath)), null, Selected().Count > 0 && local));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Open in Terminal", "", () => Shell.OpenTerminal(current.Path), null, local));
-        menu.Items.Add(MI("Open in File Manager", "", () => Shell.OpenInFileManager(current.Path), null, local));
+        menu.Items.Add(MI(Loc.T("Open in Terminal"), "", () => Shell.OpenTerminal(current.Path), null, local));
+        menu.Items.Add(MI(Loc.T("Open in File Manager"), "", () => Shell.OpenInFileManager(current.Path), null, local));
         AddToolItems(menu);
-        menu.Items.Add(MI("Properties", "", ShowProperties, "Alt+Enter", local || Selected().Any(f => !f.IsRemote)));
+        menu.Items.Add(MI(Loc.T("Properties"), "", ShowProperties, "Alt+Enter", local || Selected().Any(f => !f.IsRemote)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Settings", "", () => OpenSettings(null), "Ctrl+,"));
+        menu.Items.Add(MI(Loc.T("Settings"), "", () => OpenSettings(null), "Ctrl+,"));
+        menu.Items.Add(MI(Loc.T("Quit Orbit"), "", QuitForReal, "Ctrl+Q"));
         OpenMenu(menu, (Control)sender, true);
     }
 
@@ -287,7 +291,7 @@ public partial class MainWindow
         if (paths.Count == 0) return;
         var files = paths.Where(File.Exists).ToList();
         var menu = new ContextMenu();
-        menu.Items.Add(MI("Send by email…", "", () =>
+        menu.Items.Add(MI(Loc.T("Send by email…"), "", () =>
         {
             var psi = new ProcessStartInfo("xdg-email") { UseShellExecute = false };
             foreach (var f in files) { psi.ArgumentList.Add("--attach"); psi.ArgumentList.Add(f); }
@@ -297,7 +301,7 @@ public partial class MainWindow
         if (IconService.Which("kdeconnect-cli") is { } kdc)
         {
             var devices = KdeConnectDevices(kdc);
-            if (devices.Count == 0) menu.Items.Add(MI("Send to a phone (KDE Connect) — no device paired", "", null, null, false));
+            if (devices.Count == 0) menu.Items.Add(MI(Loc.T("Send to a phone (KDE Connect) — no device paired"), "", null, null, false));
             foreach (var (id, name) in devices)
                 menu.Items.Add(MI($"Send to {name}", "", () =>
                 {
@@ -311,7 +315,7 @@ public partial class MainWindow
                 }));
         }
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Copy as links", "", () => CopyPaths(paths.Select(IconService.FileUri))));
+        menu.Items.Add(MI(Loc.T("Copy as links"), "", () => CopyPaths(paths.Select(IconService.FileUri))));
         OpenMenu(menu, anchor, true);
     }
 

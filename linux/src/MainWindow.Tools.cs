@@ -15,7 +15,7 @@ public partial class MainWindow
     internal void OpenSpace(string path)
     {
         if (string.IsNullOrEmpty(path) || IsTag(path) || IsRemote(path) || Archives.IsArc(path)) path = Home;
-        if (!SafeDirExists(path)) { Toast("That folder isn't available"); return; }
+        if (!SafeDirExists(path)) { Toast(Loc.T("That folder isn't available")); return; }
         new SpaceWindow(this, path).Show();
     }
 
@@ -24,7 +24,7 @@ public partial class MainWindow
     {
         if (Directory.Exists(path)) Navigate(path);
         else if (File.Exists(path)) Navigate(Path.GetDirectoryName(path), path);
-        else { Toast("That item isn't there any more"); return; }
+        else { Toast(Loc.T("That item isn't there any more")); return; }
         // bring Orbit to the front so the result is actually visible
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
@@ -42,8 +42,8 @@ public partial class MainWindow
         bool local = current != null && !IsTag(current.Path) && !IsRemote(current.Path) && !Archives.IsArc(current.Path);
         var sel = Selected().Where(f => !f.IsRemote && !f.InArchive).ToList();
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Analyze disk space…", "", () => OpenSpace(current?.Path), null, local));
-        menu.Items.Add(MI("Convert selected…", "", () => OpenConvert(sel), null, ConvertibleGroup(sel).Count > 0));
+        menu.Items.Add(MI(Loc.T("Analyze disk space…"), "", () => OpenSpace(current?.Path), null, local));
+        menu.Items.Add(MI(Loc.T("Convert selected…"), "", () => OpenConvert(sel), null, ConvertibleGroup(sel).Count > 0));
     }
 
     /// <summary>The selected files that can be converted together (same kind as the first convertible one).</summary>
@@ -58,7 +58,7 @@ public partial class MainWindow
 
     internal void OpenConvertPaths(List<string> paths)
     {
-        if (paths.Count == 0) { Toast("Select pictures, videos or audio files to convert"); return; }
+        if (paths.Count == 0) { Toast(Loc.T("Select pictures, videos or audio files to convert")); return; }
         new ConvertWindow(this, paths).Show(this);
     }
 
@@ -71,8 +71,8 @@ public partial class MainWindow
         if (localFiles.Count == 1)
         {
             var f = localFiles[0];
-            if (f.IsDir) menu.Items.Add(MI("Lock with password…", "", () => OpenLock(f.FullPath, true)));
-            else if (FolderLock.IsLockFile(f.FullPath)) menu.Items.Add(MI("Unlock…", "", () => OpenLock(f.FullPath, false)));
+            if (f.IsDir) menu.Items.Add(MI(Loc.T("Lock with password…"), "", () => OpenLock(f.FullPath, true)));
+            else if (FolderLock.IsLockFile(f.FullPath)) menu.Items.Add(MI(Loc.T("Unlock…"), "", () => OpenLock(f.FullPath, false)));
         }
     }
 
@@ -87,19 +87,19 @@ public partial class MainWindow
             bool protectedDir = protectedRoots.Contains(full)
                 || full.StartsWith("/usr/") || full.StartsWith("/etc/") || full.StartsWith("/boot/") || full.StartsWith("/proc/") || full.StartsWith("/sys/")
                 || Drives.Any(d => Same(d.Path, full));
-            if (protectedDir) { Toast("Orbit won't lock a drive, system folder or your whole home folder"); return; }
-            if (!Directory.Exists(full)) { Toast("That folder isn't available"); return; }
+            if (protectedDir) { Toast(Loc.T("Orbit won't lock a drive, system folder or your whole home folder")); return; }
+            if (!Directory.Exists(full)) { Toast(Loc.T("That folder isn't available")); return; }
         }
-        else if (!File.Exists(path)) { Toast("That file isn't available"); return; }
+        else if (!File.Exists(path)) { Toast(Loc.T("That file isn't available")); return; }
         new LockWindow(this, path, locking).ShowDialog(this);
     }
 
     void AddDriveMenuItems(ContextMenu menu, SideItem s)
     {
         if (s.Kind != "drive") return;
-        menu.Items.Add(MI("Analyze disk space", "", () => OpenSpace(s.Path)));
+        menu.Items.Add(MI(Loc.T("Analyze disk space"), "", () => OpenSpace(s.Path)));
         if (s.Removable || s.Glyph == "" || s.Glyph == "")
-            menu.Items.Add(MI("Eject", "", () => EjectDrive(s)));
+            menu.Items.Add(MI(Loc.T("Eject"), "", () => EjectDrive(s)));
     }
 
     async void MountDrive(SideItem s, bool newTab)
@@ -128,7 +128,7 @@ public partial class MainWindow
         {
             RefreshDrives();
             Navigate(mount);
-            Toast("Mounted — right-click the drive in the sidebar to eject it");
+            Toast(Loc.T("Mounted — right-click the drive in the sidebar to eject it"));
         }
         else Toast("Couldn't mount: " + err);
     }
@@ -144,37 +144,37 @@ public partial class MainWindow
         if (sel.Count == 0)
         {
             var (count, bytes) = RecycleBin.Totals();
-            menu.Items.Add(MI(count == 0 ? "The Trash is empty" : $"{count:N0} item{(count == 1 ? "" : "s")} · {Fmt.Size(bytes)}", "", null, null, false));
+            menu.Items.Add(MI(count == 0 ? Loc.T("The Trash is empty") : $"{count:N0} item{(count == 1 ? "" : "s")} · {Fmt.Size(bytes)}", "", null, null, false));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Restore all items", "", () => RestoreRecycled(view.ToList()), null, view.Count > 0));
-            menu.Items.Add(MI("Empty Trash…", "", EmptyRecycleBin, null, count > 0));
+            menu.Items.Add(MI(Loc.T("Restore all items"), "", () => RestoreRecycled(view.ToList()), null, view.Count > 0));
+            menu.Items.Add(MI(Loc.T("Empty Trash…"), "", EmptyRecycleBin, null, count > 0));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Refresh", "", () => LoadCurrent(keepSelection: true), "F5"));
-            menu.Items.Add(MI("Open in File Manager", "", () => Try(() => Shell.Open("trash:///"))));
+            menu.Items.Add(MI(Loc.T("Refresh"), "", () => LoadCurrent(keepSelection: true), "F5"));
+            menu.Items.Add(MI(Loc.T("Open in File Manager"), "", () => Try(() => Shell.Open("trash:///"))));
         }
         else
         {
-            menu.Items.Add(MI("Restore", "", () => RestoreRecycled(sel)));
-            menu.Items.Add(MI("Preview", "", TogglePreview, "Space", sel.Count == 1 && !sel[0].IsDir));
+            menu.Items.Add(MI(Loc.T("Restore"), "", () => RestoreRecycled(sel)));
+            menu.Items.Add(MI(Loc.T("Preview"), "", TogglePreview, "Space", sel.Count == 1 && !sel[0].IsDir));
             menu.Items.Add(new Separator());
             if (sel.Count == 1)
-                menu.Items.Add(MI("Show original folder", "", () =>
+                menu.Items.Add(MI(Loc.T("Show original folder"), "", () =>
                 {
                     var dir = Path.GetDirectoryName(sel[0].OriginalPath);
-                    if (SafeDirExists(dir)) Navigate(dir); else Toast("The original folder doesn't exist any more — Restore recreates it");
+                    if (SafeDirExists(dir)) Navigate(dir); else Toast(Loc.T("The original folder doesn't exist any more — Restore recreates it"));
                 }));
-            menu.Items.Add(MI("Delete permanently…", "", () => DeleteRecycled(sel), "Delete"));
+            menu.Items.Add(MI(Loc.T("Delete permanently…"), "", () => DeleteRecycled(sel), Loc.T("Delete")));
         }
         OpenMenu(menu, anchor ?? list, anchor != null);
     }
 
     void AddRecycleSideItems(ContextMenu menu, SideItem s)
     {
-        menu.Items.Add(MI("Open", "", () => OpenSide(s, false)));
-        menu.Items.Add(MI("Open in new tab", "", () => OpenSide(s, true)));
+        menu.Items.Add(MI(Loc.T("Open"), "", () => OpenSide(s, false)));
+        menu.Items.Add(MI(Loc.T("Open in new tab"), "", () => OpenSide(s, true)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Empty Trash…", "", EmptyRecycleBin, null, RecycleBin.Totals().Count > 0));
-        menu.Items.Add(MI("Open in File Manager", "", () => Try(() => Shell.Open("trash:///"))));
+        menu.Items.Add(MI(Loc.T("Empty Trash…"), "", EmptyRecycleBin, null, RecycleBin.Totals().Count > 0));
+        menu.Items.Add(MI(Loc.T("Open in File Manager"), "", () => Try(() => Shell.Open("trash:///"))));
     }
 
     async void RestoreRecycled(List<FileItem> sel)
@@ -184,7 +184,7 @@ public partial class MainWindow
         if (restored.Count > 0)
             Toast(restored.Count == 1 ? $"Restored “{Path.GetFileName(restored[0])}” to {Path.GetDirectoryName(restored[0])}" : $"Restored {restored.Count} items");
         if (errors.Count > 0)
-            await Dialog.Info(this, "Restore", "Some items couldn't be restored:\n\n" + string.Join("\n", errors.Take(8)), warning: true);
+            await Dialog.Info(this, Loc.T("Restore"), "Some items couldn't be restored:\n\n" + string.Join("\n", errors.Take(8)), warning: true);
         LoadCurrent(keepSelection: false);
     }
 
@@ -193,10 +193,10 @@ public partial class MainWindow
         sel = sel.Where(f => f.IsRecycled).ToList();
         if (sel.Count == 0) return;
         var msg = sel.Count == 1 ? $"Permanently delete “{sel[0].Name}”?" : $"Permanently delete these {sel.Count} items?";
-        if (!await Dialog.Ask(this, "Delete permanently", msg + "\n\nThey'll be gone for good — this can't be undone.", "Delete", "Cancel", warning: true, yesIsDefault: false)) return;
+        if (!await Dialog.Ask(this, Loc.T("Delete permanently"), msg + "\n\nThey'll be gone for good — this can't be undone.", Loc.T("Delete"), Loc.T("Cancel"), warning: true, yesIsDefault: false)) return;
         var errors = await Task.Run(() => RecycleBin.DeleteForever(sel));
         if (errors.Count > 0)
-            await Dialog.Info(this, "Delete permanently", "Some items couldn't be deleted:\n\n" + string.Join("\n", errors.Take(8)), warning: true);
+            await Dialog.Info(this, Loc.T("Delete permanently"), "Some items couldn't be deleted:\n\n" + string.Join("\n", errors.Take(8)), warning: true);
         else Toast(sel.Count == 1 ? $"Deleted “{sel[0].Name}” permanently" : $"Deleted {sel.Count} items permanently");
         LoadCurrent(keepSelection: false);
     }
@@ -205,11 +205,11 @@ public partial class MainWindow
     {
         var (count, bytes) = RecycleBin.Totals();
         if (count == 0) return;
-        if (!await Dialog.Ask(this, "Empty Trash", $"Permanently delete all {count:N0} item{(count == 1 ? "" : "s")} in the Trash ({Fmt.Size(bytes)})?\n\nThis can't be undone.",
-                "Empty Trash", "Cancel", warning: true, yesIsDefault: false)) return;
+        if (!await Dialog.Ask(this, Loc.T("Empty Trash"), $"Permanently delete all {count:N0} item{(count == 1 ? "" : "s")} in the Trash ({Fmt.Size(bytes)})?\n\nThis can't be undone.",
+                Loc.T("Empty Trash"), Loc.T("Cancel"), warning: true, yesIsDefault: false)) return;
         var errors = await Task.Run(RecycleBin.Empty);
         if (errors.Count > 0) Toast($"{errors.Count} item(s) couldn't be deleted: {errors[0]}");
-        else Toast("The Trash is empty");
+        else Toast(Loc.T("The Trash is empty"));
         if (RecycleBin.Is(current?.Path)) LoadCurrent(keepSelection: false);
     }
 

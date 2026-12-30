@@ -21,12 +21,12 @@ public sealed class OpenWithDialog : OrbitWindow
         var apps = DesktopApps.For(mime);
         var others = DesktopApps.All().Where(a => !apps.Contains(a) && a.MimeTypes.Length > 0).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
-        Title = "Open with";
+        Title = Loc.T("Open with");
         Width = 480;
         Height = 560;
         CanResize = false;
         var root = new DockPanel();
-        var head = Ui.TitleBar(this, "", "Open with", out _, out _, Close);
+        var head = Ui.TitleBar(this, "", Loc.T("Open with"), out _, out _, Close);
         DockPanel.SetDock(head, Dock.Top);
         root.Children.Add(head);
         var intro = new StackPanel { Margin = new Thickness(22, 0, 22, 10) };
@@ -39,16 +39,16 @@ public sealed class OpenWithDialog : OrbitWindow
         var always = Ui.Check($"Always use this app for {(Path.GetExtension(path) is { Length: > 0 } e ? e + " files" : "this kind of file")}");
         bottom.Children.Add(always);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0), Spacing = 10 };
-        var cancel = Ui.Dlg("Cancel");
+        var cancel = Ui.Dlg(Loc.T("Cancel"));
         cancel.Click += (_, _) => Close();
-        var open = Ui.Dlg("Open", true);
+        var open = Ui.Dlg(Loc.T("Open"), true);
         buttons.Children.Add(cancel);
         buttons.Children.Add(open);
         bottom.Children.Add(buttons);
         DockPanel.SetDock(bottom, Dock.Bottom);
         root.Children.Add(bottom);
 
-        var rows = apps.Select(a => new AppRow(a, a.Name, AppIcon(a), def != null && a.Id == def.Id ? "Default" : null))
+        var rows = apps.Select(a => new AppRow(a, a.Name, AppIcon(a), def != null && a.Id == def.Id ? Loc.T("Default") : null))
             .Concat(others.Select(a => new AppRow(a, a.Name, null, "Other app")))
             .ToList();
         var list = new ListBox { Classes = { "flat", "results" }, SelectionMode = SelectionMode.Single, Margin = new Thickness(14, 0), ItemsSource = rows };
@@ -70,7 +70,7 @@ public sealed class OpenWithDialog : OrbitWindow
             return g;
         });
         if (rows.Count > 0) list.SelectedIndex = 0;
-        root.Children.Add(rows.Count == 0 ? Ui.Sub("No installed app says it opens this kind of file.", new Thickness(22)) : list);
+        root.Children.Add(rows.Count == 0 ? Ui.Sub(Loc.T("No installed app says it opens this kind of file."), new Thickness(22)) : list);
         SetBody(root);
 
         void Go()
@@ -82,7 +82,7 @@ public sealed class OpenWithDialog : OrbitWindow
                 r.App.Launch(new[] { path });
                 Close();
             }
-            catch (Exception ex) { _ = Dialog.Info(this, "Open with", "Couldn't start " + r.Name + ": " + ex.Message, true); }
+            catch (Exception ex) { _ = Dialog.Info(this, Loc.T("Open with"), "Couldn't start " + r.Name + ": " + ex.Message, true); }
         }
         open.Click += (_, _) => Go();
         list.DoubleTapped += (_, _) => Go();

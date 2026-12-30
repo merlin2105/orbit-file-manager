@@ -48,7 +48,7 @@ public partial class MainWindow
                     : $"{s.Protocol.ToUpperInvariant()} · {s.Location}"
             });
         }
-        Network.Add(new SideItem { Name = "Connect to server…", Path = "connect:", Glyph = "", Kind = "connect", ToolTipText = "SMB / Samba, SFTP (SSH), WebDAV, Google Drive or Dropbox" });
+        Network.Add(new SideItem { Name = Loc.T("Connect to server…"), Path = "connect:", Glyph = "", Kind = "connect", ToolTipText = Loc.T("SMB / Samba, SFTP (SSH), WebDAV, Google Drive or Dropbox") });
         NetworkBlock.IsVisible = Network.Count > 0;
         MarkActive();
     }
@@ -57,19 +57,19 @@ public partial class MainWindow
     {
         if (s.Kind == "connect")
         {
-            menu.Items.Add(MI("Connect to server…", "", () => ShowConnectDialog(null)));
+            menu.Items.Add(MI(Loc.T("Connect to server…"), "", () => ShowConnectDialog(null)));
             return;
         }
         var e = s.Server;
-        menu.Items.Add(MI("Connect", "", () => _ = ConnectServer(e, false, null)));
-        menu.Items.Add(MI("Open in new tab", "", () => _ = ConnectServer(e, true, null)));
+        menu.Items.Add(MI(Loc.T("Connect"), "", () => _ = ConnectServer(e, false, null)));
+        menu.Items.Add(MI(Loc.T("Open in new tab"), "", () => _ = ConnectServer(e, true, null)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Edit…", "", () => ShowConnectDialog(e)));
-        if (e.Protocol == "sftp") menu.Items.Add(MI("Open SSH terminal", "", () => OpenSsh(e.Location)));
-        menu.Items.Add(MI("Copy address", "", () => SetClipboardText(e.Location)));
-        menu.Items.Add(MI("Disconnect", "", () => DisconnectServer(e)));
+        menu.Items.Add(MI(Loc.T("Edit…"), "", () => ShowConnectDialog(e)));
+        if (e.Protocol == "sftp") menu.Items.Add(MI(Loc.T("Open SSH terminal"), "", () => OpenSsh(e.Location)));
+        menu.Items.Add(MI(Loc.T("Copy address"), "", () => SetClipboardText(e.Location)));
+        menu.Items.Add(MI(Loc.T("Disconnect"), "", () => DisconnectServer(e)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Remove from sidebar", "", () =>
+        menu.Items.Add(MI(Loc.T("Remove from sidebar"), "", () =>
         {
             S.Servers.Remove(e);
             RebuildNetwork();
@@ -167,7 +167,7 @@ public partial class MainWindow
                     bool yes = await Dialog.Ask(this, "Connect to " + entry.Host,
                         $"{entry.Host} doesn't share files with SMB — but it does accept SSH.\n\n" +
                         "Connect with SFTP (SSH) instead? You'll sign in with your user name and password on that machine.",
-                        "Use SFTP", "Cancel");
+                        "Use SFTP", Loc.T("Cancel"));
                     if (yes) return "__switch_sftp__";
                     return null;
                 }
@@ -180,7 +180,7 @@ public partial class MainWindow
             user = dlg.UserName;
             password = dlg.Password ?? "";
         }
-        Toast("Too many failed sign-in attempts.");
+        Toast(Loc.T("Too many failed sign-in attempts."));
         return null;
     }
 
@@ -189,7 +189,7 @@ public partial class MainWindow
     {
         if (Uri.TryCreate(uri, UriKind.Absolute, out var u) && u.Scheme == "smb" && u.AbsolutePath.Trim('/').Length == 0)
         {
-            Toast("Include the share name, e.g. smb://server/share");
+            Toast(Loc.T("Include the share name, e.g. smb://server/share"));
             return;
         }
         Toast($"Connecting to {(u?.Host ?? uri)}…");
@@ -232,7 +232,7 @@ public partial class MainWindow
                 return Sftp.Describe(ex);
             }
         }
-        return "Too many failed sign-in attempts.";
+        return Loc.T("Too many failed sign-in attempts.");
     }
 
     Task<string> EnsureSftp(string url)
@@ -259,7 +259,7 @@ public partial class MainWindow
                     $"WARNING: the identity of {host} has changed.\n\n" +
                     $"Saved:\n{known}\n\nNow:\n{fingerprint}\n\n" +
                     "This happens if the server was reinstalled — or if someone is intercepting your connection. " +
-                    "Only continue if you know why it changed.\n\nTrust the new key?", "Trust", "Cancel", warning: true, yesIsDefault: false);
+                    "Only continue if you know why it changed.\n\nTrust the new key?", "Trust", Loc.T("Cancel"), warning: true, yesIsDefault: false);
                 if (!ok) return false;
             }
             else
@@ -267,7 +267,7 @@ public partial class MainWindow
                 bool ok = await Dialog.Ask(this, "Verify server identity",
                     $"This is the first time Orbit connects to {host}.\n\nServer key:\n{fingerprint}\n\n" +
                     "If you want to be sure, compare it with the server's key (on the server: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub).\n\n" +
-                    "Trust this server?", "Trust", "Cancel");
+                    "Trust this server?", "Trust", Loc.T("Cancel"));
                 if (!ok) return false;
             }
             S.KnownHosts[host] = fingerprint;
@@ -399,7 +399,7 @@ public partial class MainWindow
             if (clashes.Count > 0)
             {
                 var what = clashes.Count == 1 ? $"“{clashes[0]}” already exists" : $"{clashes.Count} items already exist";
-                if (!await Dialog.Ask(this, "Upload", $"{what} on the server. Replace?", "Replace", "Cancel", yesIsDefault: false)) return;
+                if (!await Dialog.Ask(this, "Upload", $"{what} on the server. Replace?", "Replace", Loc.T("Cancel"), yesIsDefault: false)) return;
             }
         }
         Toast(files.Length == 1 ? $"Uploading “{IOPath.GetFileName(files[0])}”…" : $"Uploading {files.Length} items…");
@@ -440,7 +440,7 @@ public partial class MainWindow
     async void CopyRemoteToClipboard(List<FileItem> sel)
     {
         var dir = IOPath.Combine(IOPath.GetTempPath(), "Orbit-" + Environment.UserName, "clipboard", Guid.NewGuid().ToString("N")[..8]);
-        Toast("Downloading so you can paste it anywhere…");
+        Toast(Loc.T("Downloading so you can paste it anywhere…"));
         var paths = new List<string>();
         try
         {
@@ -506,8 +506,8 @@ public partial class MainWindow
     {
         var what = sel.Count == 1 ? $"“{sel[0].Name}”" : $"{sel.Count} items";
         var folders = sel.Any(f => f.IsDir) ? " Folders are deleted with everything inside them." : "";
-        if (!await Dialog.Ask(this, "Delete from server", $"Delete {what} from the server?{folders}\n\nServers have no Trash, so this can't be undone.",
-                "Delete", "Cancel", warning: true, yesIsDefault: false))
+        if (!await Dialog.Ask(this, Loc.T("Delete from server"), $"Delete {what} from the server?{folders}\n\nServers have no Trash, so this can't be undone.",
+                Loc.T("Delete"), Loc.T("Cancel"), warning: true, yesIsDefault: false))
             return;
         Toast($"Deleting {what}…");
         try
@@ -526,7 +526,7 @@ public partial class MainWindow
         catch (Exception ex) { Toast(Sftp.Describe(ex)); return; }
         var menu = new ContextMenu { MaxHeight = 520 };
         var dirs = list.Where(f => f.IsDir && (S.ShowHidden || !f.IsHidden)).OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).Take(400).ToList();
-        if (dirs.Count == 0) menu.Items.Add(MI("No subfolders", null, null, enabled: false));
+        if (dirs.Count == 0) menu.Items.Add(MI(Loc.T("No subfolders"), null, null, enabled: false));
         foreach (var d in dirs)
         {
             var target = d.FullPath;
@@ -542,28 +542,28 @@ public partial class MainWindow
         bool canPaste = await CanPaste();
         if (sel.Count == 0)
         {
-            var nw = MI("New", "", null);
-            nw.Items.Add(MI("Folder", "", NewFolder, "Ctrl+Shift+N"));
-            nw.Items.Add(MI("Text document", "", NewTextFile));
+            var nw = MI(Loc.T("New"), "", null);
+            nw.Items.Add(MI(Loc.T("Folder"), "", NewFolder, "Ctrl+Shift+N"));
+            nw.Items.Add(MI(Loc.T("Text document"), "", NewTextFile));
             menu.Items.Add(nw);
-            menu.Items.Add(MI("Upload files…", "", async () =>
+            menu.Items.Add(MI(Loc.T("Upload files…"), "", async () =>
             {
                 var r = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = true, Title = "Upload to " + Display(here) });
                 var files = r.Select(x => x.TryGetLocalPath()).Where(p => p != null).ToArray();
                 if (files.Length > 0) UploadTo(files, here);
             }));
-            menu.Items.Add(MI("Paste (upload)", "", () => Paste(here), "Ctrl+V", canPaste));
+            menu.Items.Add(MI(Loc.T("Paste (upload)"), "", () => Paste(here), "Ctrl+V", canPaste));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Refresh", "", () => LoadCurrent(keepSelection: true), "F5"));
-            var hid = MI("Show hidden items", "", ToggleHidden, "Ctrl+H");
+            menu.Items.Add(MI(Loc.T("Refresh"), "", () => LoadCurrent(keepSelection: true), "F5"));
+            var hid = MI(Loc.T("Show hidden items"), "", ToggleHidden, "Ctrl+H");
             hid.IsTicked = S.ShowHidden;
             menu.Items.Add(hid);
-            menu.Items.Add(MI("Select all", "", () => ActiveList.SelectAll(), "Ctrl+A"));
+            menu.Items.Add(MI(Loc.T("Select all"), "", () => ActiveList.SelectAll(), "Ctrl+A"));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Copy address", "", () => SetClipboardText(here)));
+            menu.Items.Add(MI(Loc.T("Copy address"), "", () => SetClipboardText(here)));
             menu.Items.Add(await PasteAndGoItem(GoToLocation));
-            menu.Items.Add(MI("Open SSH terminal", "", () => OpenSsh(here)));
-            menu.Items.Add(MI("Disconnect", "", () =>
+            menu.Items.Add(MI(Loc.T("Open SSH terminal"), "", () => OpenSsh(here)));
+            menu.Items.Add(MI(Loc.T("Disconnect"), "", () =>
             {
                 Sftp.Disconnect(here);
                 Navigate(Home);
@@ -574,27 +574,27 @@ public partial class MainWindow
         {
             var first = sel[0];
             bool allDirs = sel.All(f => f.IsDir);
-            menu.Items.Add(MI("Open", "", () => OpenItems(sel), "Enter"));
-            if (allDirs) menu.Items.Add(MI(sel.Count == 1 ? "Open in new tab" : "Open in new tabs", "", () => OpenItems(sel, true)));
-            menu.Items.Add(MI("Download to Downloads", "", () => DownloadRemote(sel)));
-            menu.Items.Add(MI("Download to…", "", async () =>
+            menu.Items.Add(MI(Loc.T("Open"), "", () => OpenItems(sel), "Enter"));
+            if (allDirs) menu.Items.Add(MI(sel.Count == 1 ? Loc.T("Open in new tab") : "Open in new tabs", "", () => OpenItems(sel, true)));
+            menu.Items.Add(MI(Loc.T("Download to Downloads"), "", () => DownloadRemote(sel)));
+            menu.Items.Add(MI(Loc.T("Download to…"), "", async () =>
             {
                 var dir = await PickFolder("Download to");
                 if (dir != null) DownloadRemote(sel, dir);
             }));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Copy", "", () => CopyRemoteToClipboard(sel), "Ctrl+C"));
+            menu.Items.Add(MI(Loc.T("Copy"), "", () => CopyRemoteToClipboard(sel), "Ctrl+C"));
             if (sel.Count == 1 && first.IsDir)
-                menu.Items.Add(MI("Paste into folder (upload)", "", () => Paste(first.FullPath), null, canPaste));
-            menu.Items.Add(MI("Copy address", "", () => CopyPaths(sel.Select(f => f.FullPath)), "Ctrl+Shift+C"));
+                menu.Items.Add(MI(Loc.T("Paste into folder (upload)"), "", () => Paste(first.FullPath), null, canPaste));
+            menu.Items.Add(MI(Loc.T("Copy address"), "", () => CopyPaths(sel.Select(f => f.FullPath)), "Ctrl+Shift+C"));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Rename", "", () => BeginRename(first), "F2", sel.Count == 1));
-            menu.Items.Add(MI("Delete from server", "", () => DeleteRemote(sel), "Del"));
+            menu.Items.Add(MI(Loc.T("Rename"), "", () => BeginRename(first), "F2", sel.Count == 1));
+            menu.Items.Add(MI(Loc.T("Delete from server"), "", () => DeleteRemote(sel), "Del"));
             if (sel.Count == 1 && first.IsDir)
             {
                 bool marked = S.Bookmarks.Any(b => Same(b, first.FullPath));
                 menu.Items.Add(new Separator());
-                menu.Items.Add(MI(marked ? "Remove bookmark" : "Add bookmark", marked ? "" : "", () => ToggleBookmark(first.FullPath)));
+                menu.Items.Add(MI(marked ? Loc.T("Remove bookmark") : Loc.T("Add bookmark"), marked ? "" : "", () => ToggleBookmark(first.FullPath)));
             }
         }
         OpenMenu(menu, anchor ?? list, anchor != null);

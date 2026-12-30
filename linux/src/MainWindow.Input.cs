@@ -59,6 +59,7 @@ public partial class MainWindow
         AddHandler(KeyUpEvent, (_, e) => mods = e.KeyModifiers, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, Window_PreviewPointerPressed, RoutingStrategies.Tunnel, true);
         AddHandler(PointerMovedEvent, (_, e) => mods = e.KeyModifiers, RoutingStrategies.Tunnel, true);
+        AddHandler(TextInputEvent, Window_TextInput, RoutingStrategies.Tunnel);
 
         foreach (var list in AllLists)
         {
@@ -104,7 +105,7 @@ public partial class MainWindow
     {
         if (FindAncestor<TextBox>(e.Source) != null) return;
         var list = (ListBox)sender;
-        if (ItemFromSource(list, e.Source) is not FileItem f || f.IsRenaming) return;
+        if (ItemFromSource(list, e.Source) is not FileItem f || f.IsRenaming || f.IsGroupHeader) return;
         e.Handled = true;
         if (ReferenceEquals(list, TreeList) && f.IsDir && e.KeyModifiers == KeyModifiers.None) { ToggleTreeRow(f); return; }
         var sel = Selected();
@@ -119,6 +120,7 @@ public partial class MainWindow
         dragStart = null;
         dragItem = null;
         pendingSingle = null;
+        renameClickItem = null;
         if (FindAncestor<ScrollBar>(e.Source) != null || FindAncestor<TextBox>(e.Source) != null) return;
 
         var item = ItemFromSource(list, e.Source);
@@ -153,6 +155,11 @@ public partial class MainWindow
             }
             return;
         }
+        // a second click on the name of the only selected item renames it (Windows Explorer style)
+        if (e.ClickCount == 1 && e.KeyModifiers == KeyModifiers.None
+            && list.SelectedItems.Count == 1 && list.SelectedItems.Contains(item)
+            && !item.IsRenaming && !item.IsGroupHeader && !item.IsRecycled && IsNameText(e.Source, item))
+            renameClickItem = item;
         dragStart = e.GetPosition(list);
         dragItem = item;
         dragPress = e;
@@ -171,7 +178,8 @@ public partial class MainWindow
         if (dragStart == null || dragItem == null || !e.GetCurrentPoint(list).Properties.IsLeftButtonPressed) return;
         var pos = e.GetPosition(list);
         if (Math.Abs(pos.X - dragStart.Value.X) < 5 && Math.Abs(pos.Y - dragStart.Value.Y) < 5) return;
-        if (dragItem.IsRenaming) return;
+        renameClickItem = null;
+        if (dragItem.IsRenaming || dragItem.IsGroupHeader) { dragStart = null; dragItem = null; return; }
         if (dragItem.IsRecycled) { dragStart = null; dragItem = null; return; }
         var press = dragPress;
         if (dragItem.InArchive)
@@ -184,7 +192,7 @@ public partial class MainWindow
         if (dragItem.IsRemote)
         {
             dragStart = null;
-            Toast("Server files can't be dragged out yet. Right-click › Download, or Copy and paste them.");
+            Toast(Loc.T("Server files can't be dragged out yet. Right-click › Download, or Copy and paste them."));
             return;
         }
 
@@ -205,9 +213,24 @@ public partial class MainWindow
             var list = (ListBox)sender;
             list.SelectedItem = pendingSingle;
         }
+        var renameItem = renameClickItem;
+        renameClickItem = null;
         pendingSingle = null;
         dragStart = null;
         dragItem = null;
+        if (renameItem != null && !renameItem.IsRenaming) BeginRename(renameItem);
+    }
+
+    /// <summary>True when the pointer went down on the item's name text (not its icon), so a second click can rename.</summary>
+    static bool IsNameText(object source, FileItem item)
+    {
+        for (var v = source as Visual; v != null; v = v.GetVisualParent())
+        {
+            if (v is ListBoxItem) break;
+            if (v is TextBox) return false;
+            if (v is TextBlock tb && ReferenceEquals(tb.DataContext, item) && tb.Text == item.Name) return true;
+        }
+        return false;
     }
 
     void List_ContextRequested(object sender, ContextRequestedEventArgs e)
@@ -477,7 +500,7 @@ public partial class MainWindow
             dirs.Sort((a, b) => Natural.Compare(IOPath.GetFileName(a), IOPath.GetFileName(b)));
         }
         catch (Exception ex) { Toast(ex.Message); return; }
-        if (dirs.Count == 0) menu.Items.Add(MI("No subfolders", null, null, enabled: false));
+        if (dirs.Count == 0) menu.Items.Add(MI(Loc.T("No subfolders"), null, null, enabled: false));
         foreach (var d in dirs.Take(400))
         {
             var target = d;
@@ -516,6 +539,8 @@ public partial class MainWindow
         {
             var l = ActiveList;
             if (l.ItemCount > 0) { l.SelectedIndex = 0; FocusIndex(l, 0); }
+            // nothing in this folder matches: search its subfolders (Dolphin's "from here")
+            else if (e.Key == Key.Enter && searchText.Length > 0 && CanSearchHere()) OpenFindHere(searchText);
             e.Handled = true;
         }
     }
@@ -548,7 +573,7 @@ public partial class MainWindow
     {
         HiddenToggle.IsChecked = !(HiddenToggle.IsChecked == true);
         HiddenToggle_Click(null, null);
-        Toast(S.ShowHidden ? "Showing hidden items" : "Hiding hidden items");
+        Toast(S.ShowHidden ? Loc.T("Showing hidden items") : Loc.T("Hiding hidden items"));
     }
 
     void Sort_Click(object sender, RoutedEventArgs e) => OpenMenu(SortMenu(), (Control)sender, true, top: true);
@@ -556,7 +581,7 @@ public partial class MainWindow
     ContextMenu SortMenu()
     {
         var menu = new ContextMenu();
-        foreach (var (key, label) in new[] { ("name", "Name"), ("date", "Date modified"), ("size", "Size"), ("type", "Type") })
+        foreach (var (key, label) in new[] { ("name", Loc.T("Name")), ("date", Loc.T("Date modified")), ("size", Loc.T("Size")), ("type", Loc.T("Type")) })
         {
             var k = key;
             var mi = MI(label, null, () => { S.SortBy = k; ApplySort(); });
@@ -564,12 +589,29 @@ public partial class MainWindow
             menu.Items.Add(mi);
         }
         menu.Items.Add(new Separator());
-        var asc = MI("Ascending", "", () => { S.SortDesc = false; ApplySort(); });
+        var asc = MI("A-Z", "", () => { S.SortDesc = false; ApplySort(); });
         asc.IsTicked = !S.SortDesc;
-        var desc = MI("Descending", "", () => { S.SortDesc = true; ApplySort(); });
+        var desc = MI("Z-A", "", () => { S.SortDesc = true; ApplySort(); });
         desc.IsTicked = S.SortDesc;
         menu.Items.Add(asc);
         menu.Items.Add(desc);
+        menu.Items.Add(new Separator());
+        var foldersFirst = MI(Loc.T("Folders first"), null, () => SetFoldersFirst(!S.FoldersFirst));
+        foldersFirst.IsTicked = S.FoldersFirst;
+        menu.Items.Add(foldersFirst);
+        var hiddenLast = MI(Loc.T("Hidden items last"), null, () => SetHiddenLast(!S.HiddenLast));
+        hiddenLast.IsTicked = S.HiddenLast;
+        menu.Items.Add(hiddenLast);
+        menu.Items.Add(new Separator());
+        var group = new OrbitMenuItem(Loc.T("Group by"), null);
+        foreach (var (id, label) in Grouping.Modes)
+        {
+            var key = id;
+            var mi = MI(label, null, () => { S.GroupBy = key; ApplySort(); });
+            mi.IsTicked = (S.GroupBy ?? "none") == key;
+            group.Items.Add(mi);
+        }
+        menu.Items.Add(group);
         return menu;
     }
 
@@ -586,7 +628,7 @@ public partial class MainWindow
 
     async void SetClipboardText(string text)
     {
-        try { await Clipboard!.SetTextAsync(text); Toast("Path copied"); } catch { Toast("Couldn't access the clipboard"); }
+        try { await Clipboard!.SetTextAsync(text); Toast(Loc.T("Path copied")); } catch { Toast(Loc.T("Couldn't access the clipboard")); }
     }
 
     async void CopyPaths(IEnumerable<string> paths)
@@ -596,7 +638,7 @@ public partial class MainWindow
         try
         {
             await Clipboard!.SetTextAsync(string.Join("\n", list));
-            Toast(list.Count == 1 ? "Path copied" : $"{list.Count} paths copied");
+            Toast(list.Count == 1 ? Loc.T("Path copied") : $"{list.Count} paths copied");
         }
         catch { }
     }
@@ -630,17 +672,17 @@ public partial class MainWindow
         if (sel.Any(f => f.InArchive)) { if (cut) Toast(ReadOnlyArchive); else CopyArchivedToClipboard(sel); return; }
         if (sel.Any(f => f.IsRemote))
         {
-            if (cut) Toast("Cut isn't available for server files. Use Copy, then Delete.");
+            if (cut) Toast(Loc.T("Cut isn't available for server files. Use Copy, then Delete."));
             else CopyRemoteToClipboard(sel);
             return;
         }
-        if (!await PutFilesOnClipboard(sel.Select(f => f.FullPath).ToList(), cut)) { Toast("Couldn't access the clipboard"); return; }
+        if (!await PutFilesOnClipboard(sel.Select(f => f.FullPath).ToList(), cut)) { Toast(Loc.T("Couldn't access the clipboard")); return; }
 
         foreach (var p in cutPaths) if (index.TryGetValue(p, out var old)) old.IsCut = false;
         cutPaths.Clear();
         if (cut)
             foreach (var f in sel) { cutPaths.Add(f.FullPath); f.IsCut = true; }
-        Toast($"{(cut ? "Cut" : "Copied")} {(sel.Count == 1 ? $"“{sel[0].Name}”" : sel.Count + " items")}");
+        Toast($"{(cut ? Loc.T("Cut") : Loc.T("Copied"))} {(sel.Count == 1 ? $"“{sel[0].Name}”" : sel.Count + " items")}");
     }
 
     /// <summary>Files on the clipboard (from Orbit or another file manager) and whether they were cut.</summary>
@@ -684,7 +726,7 @@ public partial class MainWindow
         if (targetDir == null || IsTag(targetDir)) return;
         if (Archives.IsArc(targetDir)) { Toast(ReadOnlyArchive); return; }
         var (files, move) = await ClipboardFiles();
-        if (files.Length == 0) { Toast("Nothing to paste"); return; }
+        if (files.Length == 0) { Toast(Loc.T("Nothing to paste")); return; }
         if (IsRemote(targetDir)) { UploadTo(files, targetDir); return; }
 
         if (move)
@@ -798,7 +840,7 @@ public partial class MainWindow
         if (newName.Length == 0 || newName == f.Name) return;
         if (newName.Contains('/') || newName.Contains('\0') || newName is "." or "..")
         {
-            Toast("A name can't contain “/” or be “.” or “..”");
+            Toast(Loc.T("A name can't contain “/” or be “.” or “..”"));
             return;
         }
         if (f.IsRecycled) { Toast(RecycledHint); return; }
@@ -860,7 +902,7 @@ public partial class MainWindow
         if (permanent)
         {
             var msg = sel.Count == 1 ? $"Permanently delete “{sel[0].Name}”?\n\nThis can't be undone." : $"Permanently delete {sel.Count} items?\n\nThis can't be undone.";
-            if (!await Dialog.Ask(this, "Delete permanently", msg, "Delete", "Cancel", warning: true, yesIsDefault: false)) return;
+            if (!await Dialog.Ask(this, Loc.T("Delete permanently"), msg, Loc.T("Delete"), Loc.T("Cancel"), warning: true, yesIsDefault: false)) return;
         }
         // pre-select the neighbour so focus lands somewhere sensible after the item vanishes
         var l = ActiveList;
@@ -1004,51 +1046,51 @@ public partial class MainWindow
         {
             if (!tagView)
             {
-                var nw = MI("New", "", null);
-                nw.Items.Add(MI("Folder", "", NewFolder, "Ctrl+Shift+N"));
-                nw.Items.Add(MI("Text document", "", NewTextFile));
+                var nw = MI(Loc.T("New"), "", null);
+                nw.Items.Add(MI(Loc.T("Folder"), "", NewFolder, "Ctrl+Shift+N"));
+                nw.Items.Add(MI(Loc.T("Text document"), "", NewTextFile));
                 menu.Items.Add(nw);
-                menu.Items.Add(MI("Paste", "", () => Paste(current.Path), "Ctrl+V", canPaste));
+                menu.Items.Add(MI(Loc.T("Paste"), "", () => Paste(current.Path), "Ctrl+V", canPaste));
                 menu.Items.Add(new Separator());
             }
-            menu.Items.Add(MI("Refresh", "", () => LoadCurrent(keepSelection: true), "F5"));
-            var hid = MI("Show hidden items", "", ToggleHidden, "Ctrl+H");
+            menu.Items.Add(MI(Loc.T("Refresh"), "", () => LoadCurrent(keepSelection: true), "F5"));
+            var hid = MI(Loc.T("Show hidden items"), "", ToggleHidden, "Ctrl+H");
             hid.IsTicked = S.ShowHidden;
             menu.Items.Add(hid);
-            menu.Items.Add(MI("Select all", "", () => ActiveList.SelectAll(), "Ctrl+A"));
+            menu.Items.Add(MI(Loc.T("Select all"), "", () => ActiveList.SelectAll(), "Ctrl+A"));
             if (!tagView)
             {
                 menu.Items.Add(new Separator());
-                menu.Items.Add(MI("Copy path", "", () => SetClipboardText(current.Path), "Ctrl+Shift+C"));
+                menu.Items.Add(MI(Loc.T("Copy path"), "", () => SetClipboardText(current.Path), "Ctrl+Shift+C"));
                 menu.Items.Add(await PasteAndGoItem(GoToLocation));
-                menu.Items.Add(MI("Open in Terminal", "", () => Shell.OpenTerminal(current.Path)));
-                menu.Items.Add(MI("Open in File Manager", "", () => Shell.OpenInFileManager(current.Path)));
+                menu.Items.Add(MI(Loc.T("Open in Terminal"), "", () => Shell.OpenTerminal(current.Path)));
+                menu.Items.Add(MI(Loc.T("Open in File Manager"), "", () => Shell.OpenInFileManager(current.Path)));
                 menu.Items.Add(new Separator());
-                menu.Items.Add(MI("Properties", "", () => ShowPropertiesFor(current.Path), "Alt+Enter"));
+                menu.Items.Add(MI(Loc.T("Properties"), "", () => ShowPropertiesFor(current.Path), "Alt+Enter"));
             }
         }
         else
         {
             var first = sel[0];
             bool allDirs = sel.All(f => f.IsDir);
-            menu.Items.Add(MI("Open", "", () => OpenItems(sel), "Enter"));
-            if (allDirs) menu.Items.Add(MI(sel.Count == 1 ? "Open in new tab" : "Open in new tabs", "", () => OpenItems(sel, true)));
-            if (allDirs && sel.Count == 1) menu.Items.Add(MI("Open in split view", "", () => OpenSplit(first.FullPath), "Ctrl+\\"));
-            if (sel.Count == 1 && !first.IsDir) menu.Items.Add(MI("Open with…", "", () => OpenWith(first.FullPath)));
+            menu.Items.Add(MI(Loc.T("Open"), "", () => OpenItems(sel), "Enter"));
+            if (allDirs) menu.Items.Add(MI(sel.Count == 1 ? Loc.T("Open in new tab") : "Open in new tabs", "", () => OpenItems(sel, true)));
+            if (allDirs && sel.Count == 1) menu.Items.Add(MI(Loc.T("Open in split view"), "", () => OpenSplit(first.FullPath), "Ctrl+\\"));
+            if (sel.Count == 1 && !first.IsDir) menu.Items.Add(MI(Loc.T("Open with…"), "", () => OpenWith(first.FullPath)));
             AddArchiveItemsToMenu(menu, sel);
-            if (tagView) menu.Items.Add(MI("Show in folder", "", () => Navigate(SafeParent(first.FullPath), first.FullPath)));
+            if (tagView) menu.Items.Add(MI(Loc.T("Show in folder"), "", () => Navigate(SafeParent(first.FullPath), first.FullPath)));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Cut", "", () => CopyToClipboard(true), "Ctrl+X"));
-            menu.Items.Add(MI("Copy", "", () => CopyToClipboard(false), "Ctrl+C"));
+            menu.Items.Add(MI(Loc.T("Cut"), "", () => CopyToClipboard(true), "Ctrl+X"));
+            menu.Items.Add(MI(Loc.T("Copy"), "", () => CopyToClipboard(false), "Ctrl+C"));
             if (sel.Count == 1 && first.IsDir)
-                menu.Items.Add(MI("Paste into folder", "", () => Paste(first.FullPath), null, canPaste));
-            menu.Items.Add(MI("Copy path", "", () => CopyPaths(sel.Select(f => f.FullPath)), "Ctrl+Shift+C"));
+                menu.Items.Add(MI(Loc.T("Paste into folder"), "", () => Paste(first.FullPath), null, canPaste));
+            menu.Items.Add(MI(Loc.T("Copy path"), "", () => CopyPaths(sel.Select(f => f.FullPath)), "Ctrl+Shift+C"));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Rename", "", () => BeginRename(first), "F2", sel.Count == 1));
-            menu.Items.Add(MI("Delete", "", () => DeleteSelected(false), "Del"));
+            menu.Items.Add(MI(Loc.T("Rename"), "", () => BeginRename(first), "F2", sel.Count == 1));
+            menu.Items.Add(MI(Loc.T("Delete"), "", () => DeleteSelected(false), "Del"));
             menu.Items.Add(new Separator());
 
-            var tags = MI("Tags", "", null);
+            var tags = MI(Loc.T("Tags"), "", null);
             foreach (var t in TagPalette.Names)
             {
                 var tag = t;
@@ -1059,21 +1101,17 @@ public partial class MainWindow
                 tags.Items.Add(mi);
             }
             tags.Items.Add(new Separator());
-            tags.Items.Add(MI("Clear tags", "", () => ClearTags(sel), null, sel.Any(f => f.Tags.Count > 0)));
+            tags.Items.Add(MI(Loc.T("Clear tags"), "", () => ClearTags(sel), null, sel.Any(f => f.Tags.Count > 0)));
             menu.Items.Add(tags);
 
+            if (sel.Count > 0 && sel.All(f => f.IsDir && !f.IsRemote && !IsTag(f.FullPath) && !f.InArchive && !f.IsRecycled))
+                menu.Items.Add(BuildAddToMenu(sel));
+            menu.Items.Add(MI(Loc.T("Add to Dropzone"), "", () => AddToDropzone(sel.Select(f => f.FullPath))));
+            menu.Items.Add(MI(Loc.T("Show in File Manager"), "", () => Shell.ShowInFileManager(first.FullPath)));
             if (sel.Count == 1 && first.IsDir)
-            {
-                bool marked = S.Bookmarks.Any(b => Same(b, first.FullPath));
-                menu.Items.Add(MI(marked ? "Remove bookmark" : "Add bookmark", marked ? "" : "", () => ToggleBookmark(first.FullPath)));
-                menu.Items.Add(MI(IsPinned(first.FullPath) ? "Remove from Places" : "Add to Places", "", () => TogglePin(first.FullPath)));
-            }
-            menu.Items.Add(MI("Add to Dropzone", "", () => AddToDropzone(sel.Select(f => f.FullPath))));
-            menu.Items.Add(MI("Show in File Manager", "", () => Shell.ShowInFileManager(first.FullPath)));
-            if (sel.Count == 1 && first.IsDir)
-                menu.Items.Add(MI("Open in Terminal", "", () => Shell.OpenTerminal(first.FullPath)));
+                menu.Items.Add(MI(Loc.T("Open in Terminal"), "", () => Shell.OpenTerminal(first.FullPath)));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Properties", "", ShowProperties, "Alt+Enter"));
+            menu.Items.Add(MI(Loc.T("Properties"), "", ShowProperties, "Alt+Enter"));
         }
         OpenMenu(menu, anchor ?? list, anchor != null);
     }
@@ -1117,7 +1155,7 @@ public partial class MainWindow
             DropItems.Add(f);
             added++;
         }
-        if (added > 0) Toast(added == 1 ? "Added to Dropzone" : $"Added {added} items to Dropzone");
+        if (added > 0) Toast(added == 1 ? Loc.T("Added to Dropzone") : $"Added {added} items to Dropzone");
         UpdateDropzoneChrome();
         SaveSoon();
     }
@@ -1138,12 +1176,12 @@ public partial class MainWindow
         var paths = sel.Select(x => x.FullPath).ToList();
         var movable = paths.Where(p => !Same(SafeParent(p), current?.Path)).ToList();
         var menu = new ContextMenu();
-        menu.Items.Add(MI("Open", "", () => { if (f.IsDir) Navigate(f.FullPath); else Shell.Open(f.FullPath); }));
-        menu.Items.Add(MI("Show in folder", "", () => Navigate(f.IsDir ? f.FullPath : SafeParent(f.FullPath), f.FullPath)));
-        menu.Items.Add(MI("Copy here", "", () => FileOps.Copy(paths, current.Path, this, paths.All(p => Same(SafeParent(p), current.Path))), null, !IsTag(current?.Path)));
-        menu.Items.Add(MI("Move here", "", () => FileOps.Move(movable, current.Path, this, () => Dispatcher.UIThread.Post(PruneDropzone)), null, !IsTag(current?.Path) && movable.Count > 0));
+        menu.Items.Add(MI(Loc.T("Open"), "", () => { if (f.IsDir) Navigate(f.FullPath); else Shell.Open(f.FullPath); }));
+        menu.Items.Add(MI(Loc.T("Show in folder"), "", () => Navigate(f.IsDir ? f.FullPath : SafeParent(f.FullPath), f.FullPath)));
+        menu.Items.Add(MI(Loc.T("Copy here"), "", () => FileOps.Copy(paths, current.Path, this, paths.All(p => Same(SafeParent(p), current.Path))), null, !IsTag(current?.Path)));
+        menu.Items.Add(MI(Loc.T("Move here"), "", () => FileOps.Move(movable, current.Path, this, () => Dispatcher.UIThread.Post(PruneDropzone)), null, !IsTag(current?.Path) && movable.Count > 0));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI("Remove from Dropzone", "", () => sel.ForEach(RemoveDz)));
+        menu.Items.Add(MI(Loc.T("Remove from Dropzone"), "", () => sel.ForEach(RemoveDz)));
         OpenMenu(menu, anchor, null);
     }
 

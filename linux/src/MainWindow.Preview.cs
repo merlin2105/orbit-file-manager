@@ -77,7 +77,7 @@ public partial class MainWindow
         var list = ActiveList;
         var f = list.SelectedItem as FileItem;
         if (FocusManager?.GetFocusedElement() is ListBoxItem lbi && lbi.DataContext is FileItem focused && list.SelectedItems.Contains(focused)) f = focused;
-        if (f == null) { Toast("Select a file, then press Space to preview it"); return; }
+        if (f == null) { Toast(Loc.T("Select a file, then press Space to preview it")); return; }
         previewOpen = true;
         PreviewOverlay.IsVisible = true;
         ShowPreview(f);
@@ -158,7 +158,7 @@ public partial class MainWindow
         if (f.IsRemote && !f.InArchive) meta.Add(Sftp.Parse(f.FullPath).Host);
         PvMeta.Text = string.Join("  ·  ", meta.Where(m => !string.IsNullOrEmpty(m)));
         PvIcon.Bind(Image.SourceProperty, new Avalonia.Data.Binding(nameof(FileItem.LargeIcon)) { Source = f });
-        PvOpenBtn.Content = f.IsDir ? "Open folder" : "Open";
+        PvOpenBtn.Content = f.IsDir ? "Open folder" : Loc.T("Open");
 
         try
         {
@@ -278,7 +278,7 @@ public partial class MainWindow
         int lines = 1;
         foreach (var ch in text) if (ch == '\n') lines++;
         PvMeta.Text += $"  ·  {lines:N0} lines";
-        if (truncated) PvNote.Text = "Showing the first 1 MB";
+        if (truncated) PvNote.Text = Loc.T("Showing the first 1 MB");
         Show(PvText);
     }
 
@@ -297,7 +297,7 @@ public partial class MainWindow
         Show(PvMediaHost);
         if (mpv == null)
         {
-            PvNote.Text = "Install mpv to play videos and music right here — or press Open to use your player";
+            PvNote.Text = Loc.T("Install mpv to play videos and music right here — or press Open to use your player");
             if (audio) PvAudioGlyph.IsVisible = true;
             return;
         }
@@ -433,7 +433,7 @@ public partial class MainWindow
             return (r, entries.Count, t);
         }, ct);
         if (ct.IsCancellationRequested) return;
-        PvListExtraCol.Text = "Packed";
+        PvListExtraCol.Text = Loc.T("Packed");
         PvListBox.ItemsSource = rows;
         PvMeta.Text += $"  ·  {count:N0} items  ·  {Fmt.Size(total)} unpacked";
         if (count > rows.Count) PvNote.Text = $"Showing the first {rows.Count:N0} items";
@@ -465,10 +465,10 @@ public partial class MainWindow
         long size = visible.Where(c => !c.IsDir).Sum(c => c.Size);
         PvMeta.Text += $"  ·  {dirs:N0} folders, {files:N0} files" + (size > 0 ? $"  ·  {Fmt.Size(size)} in files here" : "");
         if (visible.Count == 0) { ShowInfo(null, "This folder is empty."); return; }
-        PvListExtraCol.Text = "Modified";
+        PvListExtraCol.Text = Loc.T("Modified");
         PvListBox.ItemsSource = visible.Take(1000).Select(c => new ListRow(c.Name, c.SizeText, c.Modified.Year < 1700 ? "" : c.Modified.ToString("d"),
             IconPack.IsActive ? IconPack.Render(IconPack.Resolve(c.Name, c.IsDir), 32) : IconService.Themed(c.IsDir ? new[] { "folder" } : Mime.IconNames(Mime.ForName(c.Name)), 32))).ToList();
-        if (visible.Count > 1000) PvNote.Text = "Showing the first 1,000 items";
+        if (visible.Count > 1000) PvNote.Text = Loc.T("Showing the first 1,000 items");
         Show(PvList);
     }
 

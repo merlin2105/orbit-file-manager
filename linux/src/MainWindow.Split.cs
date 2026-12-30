@@ -56,7 +56,7 @@ public partial class MainWindow
     {
         if (string.IsNullOrEmpty(path) || IsTag(path)) path = current?.Path ?? Home;
         if (IsTag(path)) path = Home;
-        if (!LocationExists(path)) { Toast("That folder isn't available"); return; }
+        if (!LocationExists(path)) { Toast(Loc.T("That folder isn't available")); return; }
         if (!SplitOpen) splitBack.Clear();
         else if (!Same(splitPath, path)) splitBack.Push(splitPath);
         splitPath = Norm(path);
@@ -141,7 +141,7 @@ public partial class MainWindow
         SplitSub.Text = Archives.IsArc(path) ? Archives.Parse(path).archive : path;
         SplitBackBtn.IsEnabled = splitBack.Count > 0;
         SplitUpBtn.IsEnabled = ParentOf(path) != null;
-        SplitEmpty.Text = "Loading…";
+        SplitEmpty.Text = Loc.T("Loading…");
         List<FileItem> list;
         string error = null;
         try { list = await Task.Run(() => LoadChildrenSorted(path)); }
@@ -229,8 +229,8 @@ public partial class MainWindow
         if (sel.Count == 0) return;
         if (sel.Any(f => f.InArchive)) { Toast(ReadOnlyArchive); return; }
         if (sel.Any(f => f.IsRemote)) { DeleteRemote(sel); return; }
-        if (permanent && !await Dialog.Ask(this, "Delete permanently", sel.Count == 1 ? $"Permanently delete “{sel[0].Name}”?" : $"Permanently delete {sel.Count} items?",
-                "Delete", "Cancel", warning: true, yesIsDefault: false)) return;
+        if (permanent && !await Dialog.Ask(this, Loc.T("Delete permanently"), sel.Count == 1 ? $"Permanently delete “{sel[0].Name}”?" : $"Permanently delete {sel.Count} items?",
+                Loc.T("Delete"), Loc.T("Cancel"), warning: true, yesIsDefault: false)) return;
         FileOps.Delete(sel.Select(f => f.FullPath), !permanent, this);
     }
 
@@ -238,7 +238,7 @@ public partial class MainWindow
     {
         if (sel.Count == 0) return;
         if (sel.Any(f => f.InArchive)) { if (cut) Toast(ReadOnlyArchive); else CopyArchivedToClipboard(sel); return; }
-        if (sel.Any(f => f.IsRemote)) { if (cut) Toast("Cut isn't available for server files."); else CopyRemoteToClipboard(sel); return; }
+        if (sel.Any(f => f.IsRemote)) { if (cut) Toast(Loc.T("Cut isn't available for server files.")); else CopyRemoteToClipboard(sel); return; }
         if (await PutFilesOnClipboard(sel.Select(f => f.FullPath).ToList(), cut))
             Toast($"{(cut ? "Cut" : "Copied")} {(sel.Count == 1 ? $"“{sel[0].Name}”" : sel.Count + " items")}");
     }
@@ -255,28 +255,28 @@ public partial class MainWindow
         bool readOnly = Archives.IsArc(splitPath);
         if (sel.Count == 0)
         {
-            menu.Items.Add(MI("Paste", "", () => Paste(splitPath), "Ctrl+V", !readOnly && await CanPaste()));
-            menu.Items.Add(MI("Refresh", "", () => LoadSplit(), "F5"));
-            menu.Items.Add(MI("Open in the main pane", "", () => Navigate(splitPath)));
-            menu.Items.Add(MI("Copy path", "", () => SetClipboardText(splitPath)));
+            menu.Items.Add(MI(Loc.T("Paste"), "", () => Paste(splitPath), "Ctrl+V", !readOnly && await CanPaste()));
+            menu.Items.Add(MI(Loc.T("Refresh"), "", () => LoadSplit(), "F5"));
+            menu.Items.Add(MI(Loc.T("Open in the main pane"), "", () => Navigate(splitPath)));
+            menu.Items.Add(MI(Loc.T("Copy path"), "", () => SetClipboardText(splitPath)));
             menu.Items.Add(await PasteAndGoItem(SplitGoToLocation));
         }
         else
         {
             var first = sel[0];
-            menu.Items.Add(MI("Open", "", () => { foreach (var f in sel.Take(15)) SplitOpenItem(f); }, "Enter"));
+            menu.Items.Add(MI(Loc.T("Open"), "", () => { foreach (var f in sel.Take(15)) SplitOpenItem(f); }, "Enter"));
             if (first.IsDir && sel.Count == 1)
             {
-                menu.Items.Add(MI("Open in the main pane", "", () => Navigate(first.FullPath)));
-                menu.Items.Add(MI("Open in new tab", "", () => AddTab(first.FullPath, true)));
+                menu.Items.Add(MI(Loc.T("Open in the main pane"), "", () => Navigate(first.FullPath)));
+                menu.Items.Add(MI(Loc.T("Open in new tab"), "", () => AddTab(first.FullPath, true)));
             }
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Cut", "", () => SplitCopy(sel, true), "Ctrl+X", !readOnly));
-            menu.Items.Add(MI("Copy", "", () => SplitCopy(sel, false), "Ctrl+C"));
-            menu.Items.Add(MI("Copy path", "", () => CopyPaths(sel.Select(f => f.FullPath)), "Ctrl+Shift+C"));
-            menu.Items.Add(MI("Delete", "", () => SplitDelete(sel, false), "Del", !readOnly));
+            menu.Items.Add(MI(Loc.T("Cut"), "", () => SplitCopy(sel, true), "Ctrl+X", !readOnly));
+            menu.Items.Add(MI(Loc.T("Copy"), "", () => SplitCopy(sel, false), "Ctrl+C"));
+            menu.Items.Add(MI(Loc.T("Copy path"), "", () => CopyPaths(sel.Select(f => f.FullPath)), "Ctrl+Shift+C"));
+            menu.Items.Add(MI(Loc.T("Delete"), "", () => SplitDelete(sel, false), "Del", !readOnly));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Properties", "", () => new PropertiesWindow(this, sel).Show(this), "Alt+Enter"));
+            menu.Items.Add(MI(Loc.T("Properties"), "", () => new PropertiesWindow(this, sel).Show(this), "Alt+Enter"));
         }
         OpenMenu(menu, SplitList, null);
     }
@@ -314,7 +314,7 @@ public partial class MainWindow
         splitDragStart = null;
         splitDragItem = null;
         if (sel.Any(f => f.InArchive)) { StartArchiveDrag(SplitList, sel, splitPress); return; }
-        if (sel.Any(f => f.IsRemote)) { Toast("Server files can't be dragged out yet. Right-click › Copy instead."); return; }
+        if (sel.Any(f => f.IsRemote)) { Toast(Loc.T("Server files can't be dragged out yet. Right-click › Copy instead.")); return; }
         StartFileDrag(SplitList, sel.Select(f => f.FullPath).ToArray(), splitPress);
     }
 

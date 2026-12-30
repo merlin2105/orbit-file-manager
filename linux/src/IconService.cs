@@ -40,7 +40,7 @@ public static class IconService
     static readonly HashSet<string> CoverExts = new(StringComparer.OrdinalIgnoreCase) { ".mp3", ".flac", ".m4a", ".ogg", ".opus" };
     static readonly HashSet<string> ModelExts = new(StringComparer.OrdinalIgnoreCase)
         { ".stl", ".obj", ".3mf", ".ply", ".glb", ".gltf" };
-    static readonly HashSet<string> ThumbExts = new(ImageExts.Concat(VideoExts).Concat(CoverExts).Concat(ModelExts).Concat(new[] { ".pdf", ".svg" }), StringComparer.OrdinalIgnoreCase);
+    static readonly HashSet<string> ThumbExts = new(ImageExts.Concat(VideoExts).Concat(CoverExts).Concat(new[] { ".pdf", ".svg" }), StringComparer.OrdinalIgnoreCase);
     static readonly HashSet<string> MediaExts = new(ImageExts.Concat(VideoExts), StringComparer.OrdinalIgnoreCase);
 
     public static void Init()
@@ -63,7 +63,7 @@ public static class IconService
             if (cache.TryGetValue(key, out var packed)) return packed;
             return Enqueue(new Job(key, name, f.Name, f.IsDir, px, ModePack), ready);
         }
-        if (large && !f.IsDir && !f.IsRemote && ThumbExts.Contains(f.Ext))
+        if (large && !f.IsDir && !f.IsRemote && WantsThumbnail(f))
         {
             mode = ModeThumb;
             key = $"{px}|t|{f.FullPath}|{f.Modified.Ticks}";
@@ -95,8 +95,15 @@ public static class IconService
     {
         if (!IconPack.IsActive) return false;
         if (f.IsDir) return f.IsRemote || f.FullPath != "/";
-        if (large && !f.IsRemote && AppSettings.Current.PackThumbnails && (MediaExts.Contains(f.Ext) || ModelExts.Contains(f.Ext))) return false;
+        if (large && !f.IsRemote && ModelExts.Contains(f.Ext)) return !AppSettings.Current.ModelThumbnails;
+        if (large && !f.IsRemote && AppSettings.Current.PackThumbnails && MediaExts.Contains(f.Ext)) return false;
         return true;
+    }
+
+    static bool WantsThumbnail(FileItem f)
+    {
+        if (ModelExts.Contains(f.Ext)) return AppSettings.Current.ModelThumbnails;
+        return ThumbExts.Contains(f.Ext);
     }
 
     static string SpecialFolderIcon(FileItem f)
@@ -339,7 +346,7 @@ public static class IconService
     // ---------------------------------------------------------------------
     public static string TypeName(string ext, bool dir, string name = null)
     {
-        if (dir) return "Folder";
+        if (dir) return Loc.T("Folder");
         var key = string.IsNullOrEmpty(ext) ? "name:" + (name ?? "") : ext;
         return typeNames.GetOrAdd(key, _ =>
         {

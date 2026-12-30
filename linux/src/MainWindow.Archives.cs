@@ -13,7 +13,7 @@ namespace Orbit;
 /// <summary>Archive browsing (open ZIP/RAR/7z/TAR like folders), extraction, compression and disk-image mounting.</summary>
 public partial class MainWindow
 {
-    const string ReadOnlyArchive = "Archives are read-only here. Extract first to change their contents.";
+    static readonly string ReadOnlyArchive = Loc.T("Archives are read-only here. Extract first to change their contents.");
 
     static string ArchiveError(Exception ex) => ex switch
     {
@@ -80,7 +80,7 @@ public partial class MainWindow
 
     async void CopyArchivedToClipboard(List<FileItem> sel)
     {
-        Toast("Extracting so you can paste it anywhere…");
+        Toast(Loc.T("Extracting so you can paste it anywhere…"));
         try
         {
             var paths = await Task.Run(() => Archives.ExtractToTemp(sel.Select(f => f.FullPath)));
@@ -138,7 +138,7 @@ public partial class MainWindow
     {
         if (sel.Count == 0 || current == null) return;
         var dir = IOPath.GetDirectoryName(sel[0].FullPath)!;
-        var baseName = sel.Count == 1 ? (sel[0].IsDir ? sel[0].Name : IOPath.GetFileNameWithoutExtension(sel[0].Name)) : "Archive";
+        var baseName = sel.Count == 1 ? (sel[0].IsDir ? sel[0].Name : IOPath.GetFileNameWithoutExtension(sel[0].Name)) : Loc.T("Archive");
         var zip = IOPath.Combine(dir, UniqueName(dir, baseName, ".zip"));
         Toast($"Compressing into “{IOPath.GetFileName(zip)}”…");
         try
@@ -164,7 +164,7 @@ public partial class MainWindow
         catch (Exception ex) { Toast(ArchiveError(ex)); return; }
         var menu = new ContextMenu { MaxHeight = 520 };
         var dirs = kids.Where(k => k.IsDir).OrderBy(k => k.Name, StringComparer.CurrentCultureIgnoreCase).Take(400).ToList();
-        if (dirs.Count == 0) menu.Items.Add(MI("No subfolders", null, null, enabled: false));
+        if (dirs.Count == 0) menu.Items.Add(MI(Loc.T("No subfolders"), null, null, enabled: false));
         foreach (var d in dirs)
         {
             var target = d.FullPath;
@@ -181,14 +181,14 @@ public partial class MainWindow
         var archives = localFiles.Where(f => !f.IsDir && Archives.IsArchiveFile(f.FullPath)).ToList();
         if (archives.Count == localFiles.Count)
         {
-            if (archives.Count == 1) menu.Items.Add(MI("Open archive", "", () => Navigate(Archives.Make(archives[0].FullPath, ""))));
-            var name = archives.Count == 1 ? $"Extract to “{IOPath.GetFileNameWithoutExtension(archives[0].Name)}/”" : "Extract each to its own folder";
+            if (archives.Count == 1) menu.Items.Add(MI(Loc.T("Open archive"), "", () => Navigate(Archives.Make(archives[0].FullPath, ""))));
+            var name = archives.Count == 1 ? Loc.T("Extract to") + $" “{IOPath.GetFileNameWithoutExtension(archives[0].Name)}/”" : Loc.T("Extract each to its own folder");
             menu.Items.Add(MI(name, "", () => ExtractArchiveFiles(archives, true)));
-            menu.Items.Add(MI("Extract here", "", () => ExtractArchiveFiles(archives, false)));
+            menu.Items.Add(MI(Loc.T("Extract here"), "", () => ExtractArchiveFiles(archives, false)));
         }
         if (localFiles.Count == 1 && Archives.IsIso(localFiles[0].FullPath))
-            menu.Items.Add(MI("Mount", "", () => MountIso(localFiles[0].FullPath)));
-        menu.Items.Add(MI("Compress to ZIP", "", () => CompressSelection(localFiles)));
+            menu.Items.Add(MI(Loc.T("Mount"), "", () => MountIso(localFiles[0].FullPath)));
+        menu.Items.Add(MI(Loc.T("Compress to ZIP"), "", () => CompressSelection(localFiles)));
         AddFileToolItems(menu, localFiles);
     }
 
@@ -202,22 +202,22 @@ public partial class MainWindow
             var (files, size, packed) = Archives.Totals(here);
             menu.Items.Add(MI($"{files:N0} files · {Fmt.Size(size)} ({Fmt.Size(packed)} packed)", "", null, null, false));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Extract everything here…", "", () => ExtractItemsTo(view.ToList(), IOPath.GetDirectoryName(archive)!)));
-            menu.Items.Add(MI("Extract everything to…", "", async () => ExtractItemsTo(view.ToList(), await PickFolder("Extract to"))));
+            menu.Items.Add(MI(Loc.T("Extract everything here…"), "", () => ExtractItemsTo(view.ToList(), IOPath.GetDirectoryName(archive)!)));
+            menu.Items.Add(MI(Loc.T("Extract everything to…"), "", async () => ExtractItemsTo(view.ToList(), await PickFolder(Loc.T("Extract to")))));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Show archive in its folder", "", () => Navigate(IOPath.GetDirectoryName(archive), archive)));
-            menu.Items.Add(MI("Select all", "", () => ActiveList.SelectAll(), "Ctrl+A"));
+            menu.Items.Add(MI(Loc.T("Show archive in its folder"), "", () => Navigate(IOPath.GetDirectoryName(archive), archive)));
+            menu.Items.Add(MI(Loc.T("Select all"), "", () => ActiveList.SelectAll(), "Ctrl+A"));
         }
         else
         {
-            menu.Items.Add(MI("Open", "", () => OpenItems(sel), "Enter"));
-            menu.Items.Add(MI("Preview", "", TogglePreview, "Space", sel.Count == 1));
+            menu.Items.Add(MI(Loc.T("Open"), "", () => OpenItems(sel), "Enter"));
+            menu.Items.Add(MI(Loc.T("Preview"), "", TogglePreview, "Space", sel.Count == 1));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Extract to the archive's folder", "", () => ExtractItemsTo(sel, IOPath.GetDirectoryName(archive)!)));
-            menu.Items.Add(MI("Extract to…", "", async () => ExtractItemsTo(sel, await PickFolder("Extract to"))));
-            menu.Items.Add(MI("Copy", "", () => CopyArchivedToClipboard(sel), "Ctrl+C"));
+            menu.Items.Add(MI(Loc.T("Extract to the archive's folder"), "", () => ExtractItemsTo(sel, IOPath.GetDirectoryName(archive)!)));
+            menu.Items.Add(MI(Loc.T("Extract to…"), "", async () => ExtractItemsTo(sel, await PickFolder(Loc.T("Extract to")))));
+            menu.Items.Add(MI(Loc.T("Copy"), "", () => CopyArchivedToClipboard(sel), "Ctrl+C"));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI("Properties", "", ShowProperties, "Alt+Enter"));
+            menu.Items.Add(MI(Loc.T("Properties"), "", ShowProperties, "Alt+Enter"));
         }
         OpenMenu(menu, anchor ?? list, anchor != null);
     }

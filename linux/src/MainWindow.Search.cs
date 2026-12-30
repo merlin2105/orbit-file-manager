@@ -16,6 +16,8 @@ public partial class MainWindow
 {
     bool findOpen;
     string findKind = "all";
+    /// <summary>"all" = the drive index (everywhere) · "here" = recursively below the current folder.</summary>
+    string findScope = "all";
     CancellationTokenSource findCts;
     DispatcherTimer findDebounce;
     DateTime lastFindRun;
@@ -62,6 +64,28 @@ public partial class MainWindow
         FindBox.Focus();
     }
 
+    void FindScope_Click(object sender, RoutedEventArgs e)
+    {
+        findScope = FindScopeHere.IsChecked == true ? "here" : "all";
+        RunFind();
+        FindBox.Focus();
+    }
+
+    /// <summary>Opens the find palette limited to the current folder and its subfolders (Dolphin's "from here").</summary>
+    internal void OpenFindHere(string query)
+    {
+        findScope = "here";
+        FindScopeHere.IsChecked = true;
+        FindScopeAll.IsChecked = false;
+        if (!string.IsNullOrEmpty(query)) FindBox.Text = query;
+        OpenFind();
+    }
+
+    /// <summary>True when the current folder can be walked for a "from here" search.</summary>
+    bool CanSearchHere() =>
+        current != null && !string.IsNullOrEmpty(current.Path) && !IsTag(current.Path) && !IsRemote(current.Path)
+        && !Archives.IsArc(current.Path) && Directory.Exists(current.Path);
+
     void ShowFindHint()
     {
         FindResults.ItemsSource = null;
@@ -82,13 +106,27 @@ public partial class MainWindow
         findCts = cts;
         var ct = cts.Token;
         var kind = findKind;
+        var scope = findScope;
+        var root = current?.Path;
+        bool here = scope == "here" && CanSearchHere();
         var sw = Stopwatch.StartNew();
         lastFindRun = DateTime.UtcNow;
+        if (here)
+        {
+            // walking a (remote) folder tree can take a few seconds — say so instead of looking empty
+            FindResults.ItemsSource = null;
+            FindCount.Text = "";
+            FindTime.Text = "";
+            FindEmpty.Text = $"Searching {Display(root)} and its subfolders…";
+            FindEmpty.IsVisible = true;
+        }
         List<SearchHit> hits;
         int searched;
         try
         {
-            (hits, searched) = await Task.Run(() => FuzzySearch.Run(query, kind, 80, ct), ct);
+            (hits, searched) = here
+                ? await Task.Run(() => LocalSearch.Run(root, query, kind, 80, ct), ct)
+                : await Task.Run(() => FuzzySearch.Run(query, kind, 80, ct), ct);
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex) { AppSettings.LogError(ex); return; }
@@ -102,9 +140,11 @@ public partial class MainWindow
         FindCount.Text = FormatCount(searched) + " items";
         if (hits.Count == 0)
         {
-            FindEmpty.Text = SearchService.Current == null
-                ? "Building the index for the first time — results will appear as your drives are scanned."
-                : $"Nothing matches “{query.Trim()}”" + (kind != "all" ? $" in {kind}." : ".");
+            FindEmpty.Text = here
+                ? $"Nothing matches “{query.Trim()}” in {Display(root)} or its subfolders."
+                : SearchService.Current == null
+                    ? Loc.T("Building the index for the first time — results will appear as your drives are scanned.")
+                    : $"Nothing matches “{query.Trim()}”" + (kind != "all" ? $" in {kind}." : ".");
             FindEmpty.IsVisible = true;
         }
         else FindEmpty.IsVisible = false;
@@ -142,6 +182,11 @@ public partial class MainWindow
         if (FindResults.SelectedItem is SearchHit hit) OpenHit(hit, (e.KeyModifiers & KeyModifiers.Control) != 0);
     }
 
+    void FindWhere_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Avalonia.Controls.Control)?.DataContext is SearchHit hit) OpenHit(hit, true);
+    }
+
     void OpenHit(SearchHit hit, bool showInFolder)
     {
         bool exists;
@@ -177,7 +222,7 @@ public partial class MainWindow
         if (SearchService.Indexing)
             FindStatus.Text = $"Indexing… {SearchService.IndexingCount:N0} items scanned";
         else if (idx == null)
-            FindStatus.Text = "Index not built yet";
+            FindStatus.Text = Loc.T("Index not built yet");
         else
         {
             var age = DateTime.UtcNow - idx.BuiltUtc;

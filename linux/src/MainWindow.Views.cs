@@ -31,7 +31,7 @@ public partial class MainWindow
 {
     public static readonly (string Id, string Label, string Glyph)[] ViewModes =
     {
-        ("grid", "Grid", ""), ("details", "Details", ""), ("columns", "Columns", ""), ("tree", "Tree", ""),
+        ("grid", Loc.T("Grid"), ""), ("details", Loc.T("Details"), ""), ("columns", Loc.T("Columns"), ""), ("tree", Loc.T("Tree"), ""),
     };
 
     static string ViewGlyph(string mode) => ViewModes.FirstOrDefault(v => v.Id == mode).Glyph ?? "";
@@ -122,8 +122,8 @@ public partial class MainWindow
         }
         DetailsHeader.Children.Clear();
         bool bin = RecycleBin.Is(current?.Path);
-        foreach (var (key, text, prop) in new[] { ("name", "Name", nameof(DetailsColumns.NameWidth)), ("date", bin ? "Date deleted" : "Date modified", nameof(DetailsColumns.DateWidth)),
-                                                   ("type", bin ? "Original location" : "Type", nameof(DetailsColumns.TypeWidth)), ("size", "Size", nameof(DetailsColumns.SizeWidth)) })
+        foreach (var (key, text, prop) in new[] { ("name", Loc.T("Name"), nameof(DetailsColumns.NameWidth)), ("date", bin ? Loc.T("Date deleted") : Loc.T("Date modified"), nameof(DetailsColumns.DateWidth)),
+                                                   ("type", bin ? "Original location" : Loc.T("Type"), nameof(DetailsColumns.TypeWidth)), ("size", Loc.T("Size"), nameof(DetailsColumns.SizeWidth)) })
         {
             var k = key;
             var label = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -204,7 +204,8 @@ public partial class MainWindow
         }
         var keep = new HashSet<string>(TreeList.SelectedItems.Cast<FileItem>().Select(f => f.FullPath), StringComparer.Ordinal);
         var rows = new List<FileItem>();
-        foreach (var f in view) AddTreeRow(rows, f, 0);
+        foreach (var f in view)
+            if (!f.IsGroupHeader) AddTreeRow(rows, f, 0);
         treeRows = new ObservableCollection<FileItem>(rows);
         TreeList.ItemsSource = treeRows;
         foreach (var r in rows) if (keep.Contains(r.FullPath)) TreeList.SelectedItems.Add(r);
@@ -455,13 +456,13 @@ public partial class MainWindow
             return;
         }
         // folder: peek at its contents
-        var header = Muted("Contents", 12);
+        var header = Muted(Loc.T("Contents"), 12);
         header.Margin = new Thickness(0, 18, 0, 6);
         panel.Children.Add(header);
         var path = item.FullPath;
         var kids = await Task.Run(() => LoadChildrenSorted(path));
         if (!ReferenceEquals(ColumnsList.SelectedItem, item) || ColumnsList.SelectedItems.Count != 1) return;
-        header.Text = kids.Count == 0 ? "Empty folder" : $"{kids.Count(k => k.IsDir)} folders, {kids.Count(k => !k.IsDir)} files";
+        header.Text = kids.Count == 0 ? Loc.T("Empty folder") : $"{kids.Count(k => k.IsDir)} folders, {kids.Count(k => !k.IsDir)} files";
         foreach (var k in kids.Take(14))
         {
             var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };

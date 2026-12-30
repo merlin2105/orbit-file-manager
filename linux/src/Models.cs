@@ -60,7 +60,9 @@ public sealed class FileItem : ObservableObject
 
     public bool IsHidden => (Attributes & FileAttributes.Hidden) != 0 || (name?.StartsWith('.') ?? false);
     public bool IsCloud => false;
-    public string SizeText => IsDir ? "" : Fmt.Size(Size);
+    public bool IsGroupHeader { get; private set; }
+    public bool IsFile => !IsGroupHeader;
+    public string SizeText => IsDir || IsGroupHeader ? "" : Fmt.Size(Size);
     public string ModifiedText => Modified.Year < 1700 ? "" : Modified.ToString("g", CultureInfo.CurrentCulture);
 
     public override string ToString() => Name;
@@ -176,6 +178,15 @@ public sealed class FileItem : ObservableObject
         f.TypeName = IconService.TypeName(f.Ext, dir, name);
         return f;
     }
+
+    /// <summary>A section title inserted into the file list. Not a real file.</summary>
+    public static FileItem GroupHeader(string title) => new()
+    {
+        name = title,
+        FullPath = "\0group:" + title,
+        IsGroupHeader = true,
+        TypeName = "",
+    };
 
     /// <summary>Where a Trash item was deleted from (null for everything else).</summary>
     public string OriginalPath { get; private set; }
@@ -327,7 +338,10 @@ public sealed class ItemComparer : IComparer<FileItem>
     public int Compare(FileItem x, FileItem y)
     {
         if (ReferenceEquals(x, y)) return 0;
-        if (x.IsDir != y.IsDir) return x.IsDir ? -1 : 1;
+        var settings = AppSettings.Current;
+        // Like Dolphin: "hidden items last" and "folders first" are separate, direction-independent toggles.
+        if (settings.HiddenLast && x.IsHidden != y.IsHidden) return x.IsHidden ? 1 : -1;
+        if (settings.FoldersFirst && x.IsDir != y.IsDir) return x.IsDir ? -1 : 1;
         int r = by switch
         {
             "date" => x.Modified.CompareTo(y.Modified),

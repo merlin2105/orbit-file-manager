@@ -48,7 +48,7 @@ public partial class MainWindow
     async Task<OrbitMenuItem> PasteAndGoItem(Action<string> go)
     {
         var location = await ClipboardLocation();
-        return MI("Paste and go", "\uE72A", () => go(location), enabled: location != null);
+        return MI(Loc.T("Paste and go"), "\uE72A", () => go(location), enabled: location != null);
     }
 
     void GoToLocation(string location) => Navigate(location);
@@ -56,7 +56,7 @@ public partial class MainWindow
     async void SplitGoToLocation(string location)
     {
         var path = Norm(location);
-        if (NetMount.IsNetUri(path)) { Toast("Open this address in the main pane first"); return; }
+        if (NetMount.IsNetUri(path)) { Toast(Loc.T("Open this address in the main pane first")); return; }
         if (IsRemote(path) && await EnsureSftp(path) is { } error)
         {
             Toast(error.Length == 0 ? "Not signed in to this server" : error);
@@ -74,10 +74,10 @@ public partial class MainWindow
         e.Handled = true;
         var here = current.Path;
         var menu = new ContextMenu();
-        menu.Items.Add(MI("Copy path", "\uE8C8", () => SetClipboardText(here), enabled: !IsTag(here)));
+        menu.Items.Add(MI(Loc.T("Copy path"), "\uE8C8", () => SetClipboardText(here), enabled: !IsTag(here)));
         menu.Items.Add(await PasteAndGoItem(GoToLocation));
-        if (IsRemote(here)) menu.Items.Add(MI("Open SSH terminal", "\uE756", () => OpenSsh(here)));
-        else menu.Items.Add(MI("Open in Terminal", "\uE756", () => Shell.OpenTerminal(here), enabled: CanOpenTerminal(here)));
+        if (IsRemote(here)) menu.Items.Add(MI(Loc.T("Open SSH terminal"), "\uE756", () => OpenSsh(here)));
+        else menu.Items.Add(MI(Loc.T("Open in Terminal"), "\uE756", () => Shell.OpenTerminal(here), enabled: CanOpenTerminal(here)));
         OpenMenu(menu, AddressArea, false);
     }
 

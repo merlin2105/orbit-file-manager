@@ -24,7 +24,7 @@ public static class FileOps
     enum Conflict { Ask, Replace, Skip, KeepBoth }
 
     public static void Copy(IEnumerable<string> src, string dest, Window owner, bool renameOnCollision, Action done = null) =>
-        Run("Copying", src.ToList(), dest, false, renameOnCollision, owner, done);
+        Run(Loc.T("Copying"), src.ToList(), dest, false, renameOnCollision, owner, done);
 
     public static void Move(IEnumerable<string> src, string dest, Window owner, Action done = null) =>
         Run("Moving", src.ToList(), dest, true, false, owner, done);
@@ -54,7 +54,7 @@ public static class FileOps
                 var names = string.Join("\n", failed.Take(5).Select(f => "• " + Path.GetFileName(f.path)));
                 bool nuke = await Dispatcher.UIThread.InvokeAsync(() => Dialog.Ask(owner, "Can't move to the Trash",
                     $"{(failed.Count == 1 ? "This item" : $"These {failed.Count} items")} can't be moved to the Trash:\n\n{names}\n\n{failed[0].error}\n\nDelete {(failed.Count == 1 ? "it" : "them")} permanently instead? This can't be undone.",
-                    "Delete permanently", "Cancel", warning: true, yesIsDefault: false));
+                    Loc.T("Delete permanently"), Loc.T("Cancel"), warning: true, yesIsDefault: false));
                 var still = new List<(string, string)>();
                 if (nuke)
                     foreach (var (p, _) in failed)
@@ -273,7 +273,7 @@ public static class FileOps
             job.HideProgress();
             var answer = await Dialog.Show(job.Owner, "Replace or skip",
                 $"“{name}” already exists in {MainWindow.Display(where)}." + (folderOverFile ? "\nA file there has the same name as the folder you're copying." : ""),
-                new[] { "Cancel", "Skip", "Keep both", "Replace" }, primary: 3, checkText: "Do this for all conflicts", cancel: 0);
+                new[] { Loc.T("Cancel"), "Skip", "Keep both", "Replace" }, primary: 3, checkText: Loc.T("Do this for all conflicts"), cancel: 0);
             job.ShowProgressSoon();
             return answer;
         });
@@ -341,8 +341,8 @@ public sealed class ProgressWindow : OrbitWindow
         detail = new TextBlock { FontSize = 12, Margin = new Thickness(0, 8, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         detail.Bind(TextBlock.ForegroundProperty, detail.GetResourceObservable("MutedBrush"));
         stack.Children.Add(detail);
-        var b = new Button { Content = "Cancel", Classes = { "dlg" }, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
-        b.Click += (_, _) => { cancel(); detail.Text = "Stopping…"; };
+        var b = new Button { Content = Loc.T("Cancel"), Classes = { "dlg" }, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        b.Click += (_, _) => { cancel(); detail.Text = Loc.T("Stopping…"); };
         stack.Children.Add(b);
         SetBody(stack);
     }

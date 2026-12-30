@@ -60,6 +60,7 @@ public partial class MainWindow
 
         CrumbScroll.AddHandler(DragDrop.DragOverEvent, Crumb_DragOver);
         CrumbScroll.AddHandler(DragDrop.DropEvent, Crumb_Drop);
+        WireSectionDrag();
     }
 
     // =====================================================================
@@ -255,12 +256,12 @@ public partial class MainWindow
         if (eff == DragDropEffects.None)
         {
             DropOverlay.IsVisible = false;
-            DropHintText.Text = "Already in this folder — drop onto a folder, a tab or the path bar";
+            DropHintText.Text = Loc.T("Already in this folder — drop onto a folder, a tab or the path bar");
             DropHint.IsVisible = true;
             springItem = null;
             return;
         }
-        var verb = eff == DragDropEffects.Move ? "Move" : "Copy";
+        var verb = eff == DragDropEffects.Move ? "Move" : Loc.T("Copy");
         if (IsRemote(target)) verb = "Upload";
         var hold = (keys & (KeyModifiers.Control | KeyModifiers.Shift)) == 0
             ? (eff == DragDropEffects.Move ? "   ·   hold Ctrl to copy" : "   ·   hold Shift to move")
