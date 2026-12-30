@@ -25,8 +25,8 @@ public sealed class AppSettings
     public double IconZoom { get; set; } = 1.0;
     /// <summary>Right-hand information panel (F11).</summary>
     public bool InfoPanel { get; set; }
-    /// <summary>Add the recursive size of the selected folders to the "N selected · size" total.</summary>
-    public bool SumFolderSizes { get; set; }
+    /// <summary>Add the recursive size of the selected folders to the "N selected · size" total (on by default).</summary>
+    public bool SumFolderSizes { get; set; } = true;
     public string ViewMode { get; set; } = "grid";
     public string SortBy { get; set; } = "name";
     public bool SortDesc { get; set; }
