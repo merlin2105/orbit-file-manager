@@ -29,6 +29,21 @@ public partial class MainWindow
         AudioSeek.ValueChanged += v => AudioPlayer.SeekFraction(v);
         audioTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         audioTimer.Tick += (_, _) => UpdateAudioBar();
+        BottomBar.SizeChanged += (_, _) => FitAudioBar();
+    }
+
+    /// <summary>Keeps the player next to the left pill; only the seek slider gets shorter on narrow windows.</summary>
+    void FitAudioBar()
+    {
+        if (AudioBar == null || BottomBar == null) return;
+        double avail = BottomBar.Bounds.Width - LeftPill.Bounds.Width - RightPill.Bounds.Width - 16;
+        if (avail <= 0) return;
+        double fixedPart = AudioCoverBox.Bounds.Width + AudioPrev.Bounds.Width + AudioPlayPause.Bounds.Width + AudioNext.Bounds.Width
+                           + AudioTime.Bounds.Width + 16;
+        if (fixedPart < 40) fixedPart = 190; // not laid out yet
+        double want = Math.Clamp(avail - fixedPart, 30, 170);
+        if (Math.Abs(AudioSeek.Width - want) > 0.5) AudioSeek.Width = want;
+        AudioBar.MaxWidth = Math.Max(60, avail);
     }
 
     /// <summary>The little play button that appears over an MP3/FLAC tile: plays it, with the folder's audio files as the playlist.</summary>
@@ -47,6 +62,7 @@ public partial class MainWindow
         AudioBar.IsVisible = true;
         audioTimer.Start();
         UpdateAudioBar();
+        Dispatcher.UIThread.Post(FitAudioBar, DispatcherPriority.Loaded);
     }
 
     void UpdateAudioBar()
@@ -60,10 +76,14 @@ public partial class MainWindow
             audioTimer.Stop();
             return;
         }
-        AudioBar.IsVisible = true;
+        if (!AudioBar.IsVisible) { AudioBar.IsVisible = true; Dispatcher.UIThread.Post(FitAudioBar, DispatcherPriority.Loaded); }
         if (!ReferenceEquals(audioCoverPath, s.Path) && audioCoverPath != s.Path)
         {
             audioCoverPath = s.Path;
+            // title on hover (the bar itself stays text-free)
+            var tip = Path.GetFileName(s.Path);
+            ToolTip.SetTip(AudioCoverBox, tip);
+            ToolTip.SetTip(AudioTime, tip);
             AudioCover.Source = null;
             var wanted = s.Path;
             Task.Run(() =>

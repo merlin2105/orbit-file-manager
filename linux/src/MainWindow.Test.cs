@@ -157,6 +157,13 @@ public partial class MainWindow
                         AudioPlayer.Next();
                         Log("  anext");
                         break;
+                    case "winsize":
+                        {
+                            var szParts = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                            if (szParts.Length == 2 && double.TryParse(szParts[0], out var ww) && double.TryParse(szParts[1], out var wh)) { Width = ww; Height = wh; }
+                            Log($"  winsize {Width}x{Height}");
+                            break;
+                        }
                     case "aprev":
                         AudioPlayer.Previous();
                         Log("  aprev");
