@@ -63,6 +63,9 @@ public partial class MainWindow
         res["ColumnsPreviewWidth"] = Math.Max(220, Math.Round(340 * z));
         res["ColumnsIconSize"] = Math.Max(12, Math.Round(16 * Math.Min(1.7, z)));
         res["ColumnsRowFont"] = Math.Round(12.5 * (0.9 + 0.1 * z) * 2) / 2;
+        // details and tree rows scale as well
+        res["RowIconSize"] = Math.Max(14, Math.Round(16 * Math.Min(1.8, z)));
+        res["RowFont"] = font;
         if (S.ViewMode == "columns") Dispatcher.UIThread.Post(BuildAncestorColumns, DispatcherPriority.Background);
         if (GridList.ItemsPanelRoot is VirtualizingWrapPanel vp)
         {
@@ -93,7 +96,7 @@ public partial class MainWindow
 
     void ApplyZoomVisibility()
     {
-        if (ZoomBox != null) ZoomBox.IsVisible = S.ViewMode is "grid" or "columns";
+        if (ZoomBox != null) ZoomBox.IsVisible = true; // zoom works in every view now
     }
 
     /// <summary>Width of an ancestor column in the Miller columns view (follows the tile zoom).</summary>

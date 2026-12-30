@@ -324,23 +324,23 @@
                   <DataTemplate x:DataType="local:FileItem">
                     <Panel>
                       <StackPanel IsVisible="{Binding IsFile}" Orientation="Horizontal" Opacity="{Binding ItemOpacity}" ToolTip.Tip="{Binding Tip}" ToolTip.ShowDelay="1200">
-                        <Grid Width="{Binding NameWidth, Source={x:Static local:DetailsColumns.Instance}}" ColumnDefinitions="26,*,Auto" Margin="10,0,0,0">
-                          <Image Source="{Binding SmallIcon}" Width="16" Height="16" HorizontalAlignment="Left" RenderOptions.BitmapInterpolationMode="HighQuality"/>
-                          <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding NameVisible}"/>
+                        <Grid Width="{Binding NameWidth, Source={x:Static local:DetailsColumns.Instance}}" ColumnDefinitions="Auto,*,Auto" Margin="10,0,0,0">
+                          <Image Source="{Binding SmallIcon}" Width="{DynamicResource RowIconSize}" Height="{DynamicResource RowIconSize}" Margin="0,0,10,0" HorizontalAlignment="Left" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                          <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="{DynamicResource RowFont}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding NameVisible}"/>
                           <TextBox Grid.Column="1" Classes="field rename" Text="{Binding EditName, Mode=TwoWay}" IsVisible="{Binding IsRenaming}"/>
                           <ItemsControl Grid.Column="2" ItemsSource="{Binding TagBrushes}" ItemTemplate="{StaticResource TagDot}" Margin="6,0,6,0" VerticalAlignment="Center" IsHitTestVisible="False">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                           </ItemsControl>
                         </Grid>
-                        <TextBlock Width="{Binding DateWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding ModifiedText}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                        <TextBlock Width="{Binding DateWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" FontSize="{DynamicResource RowFont}" Text="{Binding ModifiedText}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                    IsVisible="{Binding ShowDate, Source={x:Static local:DetailsColumns.Instance}}"/>
-                        <TextBlock Width="{Binding TypeWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding TypeName}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                        <TextBlock Width="{Binding TypeWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" FontSize="{DynamicResource RowFont}" Text="{Binding TypeName}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                    IsVisible="{Binding ShowType, Source={x:Static local:DetailsColumns.Instance}}"/>
-                        <TextBlock Width="{Binding SizeWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding SizeText}" Foreground="{DynamicResource MutedBrush}" TextAlignment="Right" VerticalAlignment="Center"
+                        <TextBlock Width="{Binding SizeWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" FontSize="{DynamicResource RowFont}" Text="{Binding SizeText}" Foreground="{DynamicResource MutedBrush}" TextAlignment="Right" VerticalAlignment="Center"
                                    IsVisible="{Binding ShowSize, Source={x:Static local:DetailsColumns.Instance}}"/>
-                        <TextBlock Width="{Binding PermWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding Permissions}" FontFamily="{StaticResource MonoFont}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                        <TextBlock Width="{Binding PermWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding Permissions}" FontFamily="{StaticResource MonoFont}" FontSize="{DynamicResource RowFont}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                    IsVisible="{Binding ShowPerm, Source={x:Static local:DetailsColumns.Instance}}"/>
-                        <TextBlock Width="{Binding OwnerWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding Owner}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                        <TextBlock Width="{Binding OwnerWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" FontSize="{DynamicResource RowFont}" Text="{Binding Owner}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                    IsVisible="{Binding ShowOwner, Source={x:Static local:DetailsColumns.Instance}}"/>
                       </StackPanel>
                       <TextBlock IsVisible="{Binding IsGroupHeader}" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0" Foreground="{DynamicResource SectionBrush}"/>
@@ -367,17 +367,17 @@
                         <Grid DockPanel.Dock="Left" Width="22">
                           <Button Classes="icon small" Width="20" Height="20" FontSize="9" Content="{Binding ChevronGlyph}" Tag="{Binding}" Click="TreeChevron_Click" IsVisible="{Binding IsDir}"/>
                         </Grid>
-                        <Image DockPanel.Dock="Left" Source="{Binding SmallIcon}" Width="16" Height="16" Margin="4,0,8,0" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                        <Image DockPanel.Dock="Left" Source="{Binding SmallIcon}" Width="{DynamicResource RowIconSize}" Height="{DynamicResource RowIconSize}" Margin="4,0,8,0" RenderOptions.BitmapInterpolationMode="HighQuality"/>
                         <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding TagBrushes}" ItemTemplate="{StaticResource TagDot}" Margin="6,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False">
                           <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         </ItemsControl>
                         <Grid>
-                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding NameVisible}"/>
+                          <TextBlock Text="{Binding Name}" FontSize="{DynamicResource RowFont}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding NameVisible}"/>
                           <TextBox Classes="field rename" Text="{Binding EditName, Mode=TwoWay}" IsVisible="{Binding IsRenaming}"/>
                         </Grid>
                       </DockPanel>
-                      <TextBlock Grid.Column="1" Text="{Binding ModifiedText}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis"/>
-                      <TextBlock Grid.Column="2" Text="{Binding SizeText}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0"/>
+                      <TextBlock Grid.Column="1" Text="{Binding ModifiedText}" FontSize="{DynamicResource RowFont}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Grid.Column="2" Text="{Binding SizeText}" FontSize="{DynamicResource RowFont}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0"/>
                     </Grid>
                   </DataTemplate>
                 </ListBox.ItemTemplate>

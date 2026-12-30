@@ -76,6 +76,8 @@ public partial class MainWindow
         GridList.AddHandler(KeyDownEvent, GridList_PreviewKeyDown, RoutingStrategies.Tunnel);
         GridList.AddHandler(PointerWheelChangedEvent, GridList_ZoomWheel, RoutingStrategies.Tunnel);
         ColumnsList.AddHandler(PointerWheelChangedEvent, GridList_ZoomWheel, RoutingStrategies.Tunnel);
+        DetailsList.AddHandler(PointerWheelChangedEvent, GridList_ZoomWheel, RoutingStrategies.Tunnel);
+        TreeList.AddHandler(PointerWheelChangedEvent, GridList_ZoomWheel, RoutingStrategies.Tunnel);
         ColumnsScroll.AddHandler(PointerWheelChangedEvent, ColumnsScroll_Wheel, RoutingStrategies.Tunnel);
         TreeList.AddHandler(KeyDownEvent, TreeList_PreviewKeyDown, RoutingStrategies.Tunnel);
         ColumnsList.AddHandler(KeyDownEvent, ColumnsList_PreviewKeyDown, RoutingStrategies.Tunnel);

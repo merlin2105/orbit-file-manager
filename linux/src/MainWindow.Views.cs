@@ -447,6 +447,7 @@ public partial class MainWindow
             SelectionMode = SelectionMode.Single
         };
         lb.AddHandler(PointerReleasedEvent, AncestorColumn_Click, RoutingStrategies.Tunnel, true);
+        lb.AddHandler(PointerWheelChangedEvent, GridList_ZoomWheel, RoutingStrategies.Tunnel);
         return lb;
     }
 
