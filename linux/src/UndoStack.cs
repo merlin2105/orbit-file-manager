@@ -61,8 +61,17 @@ public static class UndoStack
             var parent = Path.GetDirectoryName(to);
             if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
             var fi = new FileInfo(from);
-            if (fi.LinkTarget != null || File.Exists(from)) File.Move(from, to);
-            else Directory.Move(from, to);
+            try
+            {
+                if (fi.LinkTarget != null || File.Exists(from)) File.Move(from, to);
+                else Directory.Move(from, to);
+            }
+            catch (IOException)
+            {
+                // different drive: copy back, then remove the copy that sat in the wrong place
+                if (Directory.Exists(from)) { FileOps.CopyTree(from, to); Directory.Delete(from, true); }
+                else { File.Copy(from, to); File.Delete(from); }
+            }
             return null;
         }
         catch (Exception ex) { return ex.Message; }

@@ -201,7 +201,8 @@ public static class FileOps
                         job.DoneBytes += SizeOf(s, target);
                         continue;
                     }
-                    Transfer(s, target, job, move);
+                    var landed = Transfer(s, target, job, move);
+                    if (move && landed != null) movedPairs.Add((s, landed));
                 }
             }
             catch (OperationCanceledException) { }
@@ -250,7 +251,7 @@ public static class FileOps
         catch { }
     }
 
-    static void Transfer(string src, string target, Job job, bool move)
+    static string Transfer(string src, string target, Job job, bool move)
     {
         var ct = job.Cts.Token;
         ct.ThrowIfCancellationRequested();
@@ -265,7 +266,7 @@ public static class FileOps
             if (File.Exists(target))
             {
                 var c = Resolve(job, target, true);
-                if (c == Conflict.Skip) return;
+                if (c == Conflict.Skip) return null;
                 if (c == Conflict.KeepBoth) target = UniqueName(target);
                 else File.Delete(target);
             }
@@ -281,7 +282,7 @@ public static class FileOps
             }
             catch { }
             if (move) { try { Directory.Delete(src, false); } catch (Exception ex) { job.Errors.Add($"{Path.GetFileName(src)}: {ex.Message}"); } }
-            return;
+            return created ? target : null;   // merged folders can't be moved back cleanly: no undo entry
         }
 
         job.Current = Path.GetFileName(src);
@@ -291,7 +292,7 @@ public static class FileOps
             else
             {
                 var c = Resolve(job, target, false);
-                if (c == Conflict.Skip) { job.DoneBytes += isLink ? 0 : info.Length; return; }
+                if (c == Conflict.Skip) { job.DoneBytes += isLink ? 0 : info.Length; return null; }
                 if (c == Conflict.KeepBoth) target = UniqueName(target);
                 else if (Directory.Exists(target) && new FileInfo(target).LinkTarget == null) Directory.Delete(target, true);
                 else File.Delete(target);
@@ -329,9 +330,10 @@ public static class FileOps
             }
             job.DoneFiles++;
             if (move) File.Delete(src);
+            return target;
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception ex) { job.Errors.Add($"{Path.GetFileName(src)}: {ex.Message}"); }
+        catch (Exception ex) { job.Errors.Add($"{Path.GetFileName(src)}: {ex.Message}"); return null; }
     }
 
     static Conflict Resolve(Job job, string target, bool folderOverFile)
