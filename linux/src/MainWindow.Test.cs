@@ -164,6 +164,17 @@ public partial class MainWindow
                             Log($"  winsize {Width}x{Height}");
                             break;
                         }
+                    case "hovertileplay":
+                        {
+                            var tpBtn = GridList.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Classes.Contains("tileplay"));
+                            if (tpBtn == null) { Log("  hovertileplay: no button"); break; }
+                            bool on = arg != "off";
+                            var tpItem = tpBtn.FindAncestorOfType<ListBoxItem>();
+                            if (tpItem != null) ((IPseudoClasses)tpItem.Classes).Set(":pointerover", on);
+                            ((IPseudoClasses)tpBtn.Classes).Set(":pointerover", on);
+                            Log($"  hovertileplay {(on ? "on" : "off")}");
+                            break;
+                        }
                     case "aprev":
                         AudioPlayer.Previous();
                         Log("  aprev");
