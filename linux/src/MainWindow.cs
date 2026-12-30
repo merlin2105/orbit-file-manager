@@ -100,7 +100,7 @@ public partial class MainWindow : Window
         fsTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => FlushFsEvents());
         driveTimer = new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => RefreshDrives());
         FileOps.Failed += msg => Dispatcher.UIThread.Post(() => Toast(msg));
-        springTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        springTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Clamp(S.SpringDelaySeconds, 0.3, 10)) };
         springTimer.Tick += SpringTimer_Tick;
         toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
         toastTimer.Tick += (_, _) => { toastTimer.Stop(); ToastBorder.IsVisible = false; };

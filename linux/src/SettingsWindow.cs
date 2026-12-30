@@ -406,6 +406,10 @@ public sealed class SettingsWindow : OrbitWindow
         restore.Click += (_, _) => { S.RestoreTabs = restore.IsChecked == true; main.SaveSettingsSoon(); };
         p.Children.Add(Ui.SettingRow(Loc.T("Reopen my tabs at startup"), Loc.T("Otherwise Orbit starts in your Home folder."), restore));
 
+        p.Children.Add(Ui.H2(Loc.T("Drag & drop")));
+        p.Children.Add(SliderSetting(Loc.T("Open a folder while hovering"), 0.5, 6, 0.25, S.SpringDelaySeconds, " s", v => main.SetSpringDelay(v)));
+        p.Children.Add(Ui.Sub(Loc.T("How long the pointer must stay on a folder during a drag before it opens (spring-loading) — in the file list, the sidebar and on tabs.")));
+
         p.Children.Add(Ui.H2(Loc.T("Sidebar")));
         p.Children.Add(Ui.Sub(Loc.T("Choose which sections appear in the sidebar. Places is always shown."), new Thickness(0, -4, 0, 10)));
         sidebarRows = new StackPanel();

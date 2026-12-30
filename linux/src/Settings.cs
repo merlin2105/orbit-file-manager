@@ -34,6 +34,8 @@ public sealed class AppSettings
     public bool FoldersFirst { get; set; } = true;
     /// <summary>Dolphin's "Versteckte Dateien zuletzt": hidden items after everything else.</summary>
     public bool HiddenLast { get; set; }
+    /// <summary>How long the pointer must rest on a folder during a drag before it opens (spring-loading), in seconds. 2 is the default.</summary>
+    public double SpringDelaySeconds { get; set; } = 2.0;
     /// <summary>Sidebar text size in px; 13.5 is the shipped default.</summary>
     public double SidebarFontSize { get; set; } = 13.5;
     /// <summary>Sidebar row height in px; 34 is the shipped default.</summary>
@@ -158,6 +160,7 @@ public sealed class AppSettings
         if (Width < 600 || double.IsNaN(Width)) Width = 1240;
         if (Height < 400 || double.IsNaN(Height)) Height = 800;
         if (SidebarWidth < 180 || SidebarWidth > 480 || double.IsNaN(SidebarWidth)) SidebarWidth = 250;
+        if (double.IsNaN(SpringDelaySeconds) || SpringDelaySeconds < 0.3 || SpringDelaySeconds > 10) SpringDelaySeconds = 2.0;
         if (double.IsNaN(SidebarFontSize) || SidebarFontSize < 9 || SidebarFontSize > 22) SidebarFontSize = 13.5;
         if (double.IsNaN(SidebarRowHeight) || SidebarRowHeight < 22 || SidebarRowHeight > 64) SidebarRowHeight = 34;
         if (double.IsNaN(IconZoom) || IconZoom < 0.6 || IconZoom > 2) IconZoom = 1.0;

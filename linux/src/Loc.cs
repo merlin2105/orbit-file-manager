@@ -525,6 +525,9 @@ public static class Loc
         ["Scroll left/right"] = "Nach links/rechts scrollen",
         ["Drop into “{0}”"] = "Ablegen in „{0}“",
         ["Create link here"] = "Verknüpfung hierher",
+        ["Drag & drop"] = "Ziehen & Ablegen",
+        ["Open a folder while hovering"] = "Ordner beim Verweilen öffnen",
+        ["How long the pointer must stay on a folder during a drag before it opens (spring-loading) — in the file list, the sidebar and on tabs."] = "Wie lange der Mauszeiger beim Ziehen auf einem Ordner bleiben muss, bevor er sich öffnet (Spring-Loading) – in der Dateiliste, der Seitenleiste und bei Tabs.",
     };
 }
 

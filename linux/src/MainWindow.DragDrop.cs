@@ -201,6 +201,19 @@ public partial class MainWindow
         return IsTag(current?.Path) || Archives.IsArc(current?.Path) ? null : current?.Path;
     }
 
+    /// <summary>Cursor badge while a drop is possible: the green copy plus (what happens is asked in the chooser on drop).</summary>
+    static DragDropEffects CursorFx(DragDropEffects eff)
+        => eff == DragDropEffects.None ? DragDropEffects.None
+         : eff == DragDropEffects.Link ? DragDropEffects.Link
+         : DragDropEffects.Copy;
+
+    internal void SetSpringDelay(double seconds)
+    {
+        S.SpringDelaySeconds = Math.Clamp(Math.Round(seconds * 4) / 4, 0.3, 10);
+        springTimer.Interval = TimeSpan.FromSeconds(S.SpringDelaySeconds);
+        SaveSoon();
+    }
+
     void Content_DragOver(object sender, DragEventArgs e)
     {
         RememberAllowed(e);
@@ -209,8 +222,9 @@ public partial class MainWindow
         if (!TryGetDropFiles(e.DataTransfer, out var files)) { e.DragEffects = DragDropEffects.None; SetDropTarget(null); ShowDropFeedback(null, DragDropEffects.None, null); return; }
         var target = DropTargetFor(e, files, out var over);
         SetDropTarget(over);
-        e.DragEffects = target != null ? ChooseEffect(e, files, target) : DragDropEffects.None;
-        ShowDropFeedback(target, e.DragEffects, over, e.KeyModifiers);
+        var fx = target != null ? ChooseEffect(e, files, target) : DragDropEffects.None;
+        e.DragEffects = CursorFx(fx);
+        ShowDropFeedback(target, fx, over, e.KeyModifiers);
         AutoScrollDuringDrag(e);
     }
 
@@ -431,8 +445,9 @@ public partial class MainWindow
         }
         else if (!IsTag(s.Path) && s.Kind is not ("recycle" or "connect" or "server" or "unmounted") && TryGetDropFiles(e.DataTransfer, out var files))
         {
-            e.DragEffects = ChooseEffect(e, files, s.Path);
-            if (e.DragEffects != DragDropEffects.None)
+            var fx = ChooseEffect(e, files, s.Path);
+            e.DragEffects = CursorFx(fx);
+            if (fx != DragDropEffects.None)
             {
                 SetSideDropButton(btn);
                 // hover a moment over a folder in the sidebar: it opens in the main view, then the drop lands there
@@ -588,7 +603,7 @@ public partial class MainWindow
             return;
         }
         if (IsTag(t.Path) || !TryGetDropFiles(e.DataTransfer, out var files)) return;
-        e.DragEffects = ChooseEffect(e, files, t.Path);
+        e.DragEffects = CursorFx(ChooseEffect(e, files, t.Path));
     }
 
     void Tab_DragLeave(object sender, DragEventArgs e)
@@ -621,7 +636,7 @@ public partial class MainWindow
         e.Handled = true;
         e.DragEffects = DragDropEffects.None;
         if (CrumbFrom(e.Source) is Crumb c && c.Path != null && !IsTag(c.Path) && !Archives.IsArc(c.Path) && TryGetDropFiles(e.DataTransfer, out var files))
-            e.DragEffects = ChooseEffect(e, files, c.Path);
+            e.DragEffects = CursorFx(ChooseEffect(e, files, c.Path));
     }
 
     void Crumb_Drop(object sender, DragEventArgs e)
