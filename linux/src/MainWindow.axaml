@@ -297,6 +297,8 @@
                           <DataTemplate><Ellipse Width="10" Height="10" Fill="{Binding}" Margin="-2,0,0,0" Stroke="{DynamicResource ContentBg}" StrokeThickness="1.5"/></DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
+                      <Button Grid.Row="0" Classes="tileplay" Content="&#xE768;" IsVisible="{Binding IsAudio}" Click="TilePlay_Click" Tag="{Binding}"
+                              HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,0" ToolTip.Tip="{local:Tr 'Play'}"/>
                       <TextBlock Grid.Row="1" Text="{Binding Name}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="2"
                                  TextAlignment="Center" Margin="2,2,2,0" FontSize="{DynamicResource TileNameFont}" LineHeight="{DynamicResource TileLineHeight}" IsVisible="{Binding NameVisible}"/>
                       <TextBox Grid.Row="1" Classes="field rename" Text="{Binding EditName, Mode=TwoWay}" IsVisible="{Binding IsRenaming}"
@@ -532,6 +534,19 @@
                 <TextBlock x:Name="FileCount" Text="0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Margin="0,0,8,0"/>
                 <Button Classes="icon" Content="&#xE8CB;" FontSize="14" Click="Sort_Click" ToolTip.Tip="{local:Tr 'Sort'}"/>
                 <Button x:Name="ViewBtn" Classes="icon" Content="&#xE8FD;" FontSize="14" Click="ViewToggle_Click" ToolTip.Tip="{local:Tr 'Switch view'}"/>
+              </StackPanel>
+            </Border>
+
+            <Border x:Name="AudioBar" Classes="audiobar" IsVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Border Width="28" Height="28" CornerRadius="4" ClipToBounds="True" Background="{DynamicResource HoverBg}">
+                  <Image x:Name="AudioCover" Width="28" Height="28" Stretch="UniformToFill"/>
+                </Border>
+                <TextBlock x:Name="AudioTitle" MaxWidth="150" TextTrimming="CharacterEllipsis" FontSize="12.5" VerticalAlignment="Center" Margin="2,0,2,0"/>
+                <Button x:Name="AudioPlayPause" Classes="icon" Content="&#xE768;" FontSize="13" ToolTip.Tip="{local:Tr 'Play / pause'}"/>
+                <Button x:Name="AudioNext" Classes="icon" Content="&#xE893;" FontSize="13" ToolTip.Tip="{local:Tr 'Next track'}"/>
+                <local:MiniSlider x:Name="AudioSeek" Width="150" VerticalAlignment="Center" Minimum="0" Maximum="1" Value="0"/>
+                <TextBlock x:Name="AudioTime" FontSize="12" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" MinWidth="76" Text="0:00 / 0:00"/>
               </StackPanel>
             </Border>
           </Grid>

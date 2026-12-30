@@ -37,7 +37,7 @@ public static class IconService
         { ".jpg", ".jpeg", ".jfif", ".png", ".gif", ".bmp", ".webp", ".ico", ".wbmp", ".heic", ".heif", ".avif", ".tif", ".tiff" };
     static readonly HashSet<string> VideoExts = new(StringComparer.OrdinalIgnoreCase)
         { ".mp4", ".mkv", ".mov", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".3gp", ".flv", ".ogv" };
-    static readonly HashSet<string> CoverExts = new(StringComparer.OrdinalIgnoreCase) { ".mp3", ".flac", ".m4a", ".ogg", ".opus" };
+    public static readonly HashSet<string> CoverExts = new(StringComparer.OrdinalIgnoreCase) { ".mp3", ".flac", ".m4a", ".ogg", ".opus" };
     static readonly HashSet<string> ModelExts = new(StringComparer.OrdinalIgnoreCase)
         { ".stl", ".obj", ".3mf", ".ply", ".glb", ".gltf" };
     static readonly HashSet<string> ThumbExts = new(ImageExts.Concat(VideoExts).Concat(CoverExts).Concat(new[] { ".pdf", ".svg" }), StringComparer.OrdinalIgnoreCase);
@@ -248,6 +248,9 @@ public static class IconService
         catch { }
         return null;
     }
+
+    /// <summary>Thumbnail for any local file (used by the mini player for the album cover). Run it off the UI thread.</summary>
+    public static IImage ThumbFor(string path, int px) => Thumbnail(path, px);
 
     /// <summary>The thumbnail the desktop (Dolphin, Nautilus…) already made, if it's still current.</summary>
     static IImage FromXdgCache(string path, int px)

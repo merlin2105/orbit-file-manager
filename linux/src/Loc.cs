@@ -529,6 +529,10 @@ public static class Loc
         ["Open a folder while hovering"] = "Ordner beim Verweilen öffnen",
         ["How long the pointer must stay on a folder during a drag before it opens (spring-loading) — in the file list, the sidebar and on tabs."] = "Wie lange der Mauszeiger beim Ziehen auf einem Ordner bleiben muss, bevor er sich öffnet (Spring-Loading) – in der Dateiliste, der Seitenleiste und bei Tabs.",
         ["Photo, video and cover thumbnails"] = "Foto-, Video- und Cover-Vorschaubilder",
+        ["Play"] = "Abspielen",
+        ["Next track"] = "Nächstes Lied",
+        ["Couldn't start playback"] = "Wiedergabe konnte nicht gestartet werden",
+        ["Install mpv to play audio here"] = "Bitte mpv installieren, um Audio in Orbit abzuspielen",
     };
 }
 

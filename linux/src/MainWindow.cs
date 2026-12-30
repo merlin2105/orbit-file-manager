@@ -125,6 +125,7 @@ public partial class MainWindow : Window
         ApplyViewVisibility();
         InitZoom();
         WireEvents();
+        WireAudioPlayer();
         WireColumnsPan();
         InitInfoPanel();
 

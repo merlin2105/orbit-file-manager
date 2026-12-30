@@ -89,6 +89,8 @@ public sealed class FileItem : ObservableObject
     public bool IsCloud => false;
     public bool IsGroupHeader { get; private set; }
     public bool IsFile => !IsGroupHeader;
+    /// <summary>Music file with possible cover art: gets the hover play button in the tile view.</summary>
+    public bool IsAudio => !IsDir && !IsGroupHeader && IconService.CoverExts.Contains(Ext);
     public string SizeText => IsDir || IsGroupHeader ? "" : Fmt.Size(Size);
     public string ModifiedText => Modified.Year < 1700 ? "" : Modified.ToString("g", CultureInfo.CurrentCulture);
 

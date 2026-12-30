@@ -130,6 +130,37 @@ public partial class MainWindow
                             else Log("  svcrun: no such action");
                             break;
                         }
+                    case "playfirst":
+                        {
+                            var audio = items.Where(i => i.IsAudio).Select(i => i.FullPath).ToList();
+                            var ok = audio.Count > 0 && AudioPlayer.Play(audio, 0);
+                            AudioBar.IsVisible = ok;
+                            if (ok) { audioTimer.Start(); UpdateAudioBar(); }
+                            Log($"  playfirst audio={audio.Count} ok={ok}");
+                            break;
+                        }
+                    case "avolume":
+                        AudioPlayer.SetVolume(double.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var vol) ? vol : 0);
+                        Log($"  avolume {arg}");
+                        break;
+                    case "astate":
+                        {
+                            var st = AudioPlayer.Snapshot();
+                            Log($"  astate active={st.Active} pos={st.Position:0.0} dur={st.Duration:0} paused={st.Paused} track={Path.GetFileName(st.Path ?? "")}");
+                            break;
+                        }
+                    case "atoggle":
+                        AudioPlayer.TogglePause();
+                        Log("  atoggle");
+                        break;
+                    case "anext":
+                        AudioPlayer.Next();
+                        Log("  anext");
+                        break;
+                    case "aseek":
+                        AudioPlayer.SeekFraction(double.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var frac) ? frac : 0.5);
+                        Log($"  aseek {arg}");
+                        break;
                     case "undo":
                         UndoLastAction();
                         Log($"  undo -> toast='{ToastText.Text}' left={UndoStack.Count}");

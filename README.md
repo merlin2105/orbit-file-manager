@@ -38,6 +38,7 @@ Alle Änderungen betreffen die Linux-Version (`linux/`); die Windows-Version ist
 - **Info-/Vorschau-Panel rechts** (F11) mit Toggle-Button in der Toolbar: großes Bild, Metadaten, bei Ordnern rekursive Größe
 - **Detail-Spalten konfigurierbar**: Datum/Typ/Größe/Berechtigungen/Besitzer ein-/ausblenden, Breiten werden gemerkt
 - **Keine sichtbaren Scrollbalken** (bewusste Entscheidung) — Mausrad/Shift+Mausrad/Pan-Leiste übernehmen das Scrollen
+- **Musik-Player in Orbit**: Beim Überfahren einer MP3/FLAC-Kachel erscheint ein Play-Knopf; ein Klick spielt die Datei direkt in Orbit ab (über mpv). Die Statusleiste zeigt dann Cover, Titel, Play/Pause, nächstes Lied aus dem Ordner, Dauer und einen Suchregler zum Spulen
 
 ### Suchen
 - **„Ab hier"-Testsuche**: rekursive Namenssuche ab dem aktuellen Ordner (auch über pCloud-/FUSE-Mounts, wo der Index nicht greift), parallel zur „Überall"-Indexsuche
@@ -83,6 +84,7 @@ All changes are in the Linux version (`linux/`); the Windows app is untouched. L
 - **Info/preview panel** on the right (F11) with a toolbar toggle: large image, metadata, recursive folder size
 - **Configurable details columns**: toggle date/type/size/permissions/owner, widths are remembered
 - **No visible scroll bars** (deliberate) — wheel, Shift+wheel and the pan bar do the scrolling
+- **Music player inside Orbit**: hovering an MP3/FLAC tile shows a play button; a click plays the file right in Orbit (through mpv). The status bar then shows cover, title, play/pause, next track from the folder, duration and a seek slider
 
 ### Search
 - **"Search from here"**: recursive name search below the current folder, also on pCloud/FUSE mounts where the index doesn't reach — alongside the "Everywhere" index search
