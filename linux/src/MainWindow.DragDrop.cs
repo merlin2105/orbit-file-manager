@@ -26,6 +26,8 @@ public partial class MainWindow
     PointerPressedEventArgs tabPress, dzPress;
 
     readonly DispatcherTimer springTimer;
+    SideItem springSideItem;
+    Button sideDropButton;
     FileItem springItem;
     TabState springTab;
     Point? tabDragStart;
@@ -121,7 +123,8 @@ public partial class MainWindow
     {
         try
         {
-            var data = await FileDragData(paths);
+            allowedEffects = null;
+        var data = await FileDragData(paths);
             await DragDrop.DoDragDropAsync(trigger, data, copyOnly ? DragDropEffects.Copy : DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
         }
         catch (Exception ex)
@@ -231,9 +234,54 @@ public partial class MainWindow
         if (!TryGetDropFiles(e.DataTransfer, out var files)) return;
         var target = DropTargetFor(e, files, out _);
         if (target == null) { if (Archives.IsArc(current?.Path)) Toast(ReadOnlyArchive); return; }
+        CompleteDrop(files, target, e);
+    }
+
+    /// <summary>Finishes a file drop into a folder: plain drops ask copy / move / link first, held modifiers decide directly.</summary>
+    void CompleteDrop(string[] files, string target, DragEventArgs e)
+    {
         var eff = ChooseEffect(e, files, target);
         e.DragEffects = eff;
+        if (eff == DragDropEffects.None) { allowedEffects = null; return; }
+        if (WantsDropChoice(e, target))
+        {
+            var allowed = allowedEffects ?? (DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+            allowedEffects = null;
+            AskTransfer(files, target, eff, allowed);
+            return;
+        }
         DoTransfer(files, target, eff);
+    }
+
+    /// <summary>A plain drop (no modifier) into a local folder asks copy / move — like Finder after spring-loading.</summary>
+    bool WantsDropChoice(DragEventArgs e, string target)
+    {
+        if (e.KeyModifiers != KeyModifiers.None) return false;
+        if (dzDragging) return false;
+        return !string.IsNullOrEmpty(target) && !IsRemote(target) && !IsTag(target) && !Archives.IsArc(target)
+               && !RecycleBin.Is(target) && Directory.Exists(target);
+    }
+
+    /// <summary>Small chooser at the pointer after dropping: copy, move, link or cancel.</summary>
+    void AskTransfer(string[] files, string target, DragDropEffects eff, DragDropEffects? allowedNow = null)
+    {
+        var allowed = allowedNow ?? allowedEffects ?? (DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        var menu = new ContextMenu();
+        var head = new OrbitMenuItem(string.Format(Loc.T("Drop into “{0}”"), Display(target)), null) { IsEnabled = false };
+        menu.Items.Add(head);
+        menu.Items.Add(new Separator());
+        void Add(string label, string glyph, DragDropEffects want, Action run)
+        {
+            var enabled = (allowed & want) != 0;
+            var mi = MI(label, glyph, run, null, enabled);
+            menu.Items.Add(mi);
+        }
+        Add(Loc.T("Copy here"), "\ue8c8", DragDropEffects.Copy, () => DoTransfer(files, target, DragDropEffects.Copy));
+        Add(Loc.T("Move here"), "\ue8c8", DragDropEffects.Move, () => DoTransfer(files, target, DragDropEffects.Move));
+        Add(Loc.T("Create link here"), "\ue71b", DragDropEffects.Link, () => DoTransfer(files, target, DragDropEffects.Link));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MI(Loc.T("Cancel"), null, null));
+        OpenMenu(menu, null, null);
     }
 
     void SetDropTarget(FileItem f)
@@ -307,6 +355,15 @@ public partial class MainWindow
     void SpringTimer_Tick(object sender, EventArgs e)
     {
         springTimer.Stop();
+        if (springSideItem != null)
+        {
+            var s = springSideItem;
+            springSideItem = null;
+            SetSideDropButton(null);
+            if (!IsTag(s.Path) && Directory.Exists(s.Path) && !Same(s.Path, current?.Path))
+                Navigate(s.Path);
+            return;
+        }
         if (springTab != null)
         {
             var t = springTab;
@@ -327,28 +384,87 @@ public partial class MainWindow
     // =====================================================================
     static SideItem SideItemFrom(object src) => (src as Visual)?.FindAncestorOfType<Button>(true)?.Tag as SideItem;
 
+    /// <summary>Like <see cref="SideItemFrom"/>, but a pointer in the small gap just above/below a row still counts as that row.</summary>
+    (SideItem item, Button button) SideTarget(DragEventArgs e)
+    {
+        var v = e.Source as Visual;
+        if (v != null)
+        {
+            var b0 = v.FindAncestorOfType<Button>(true);
+            if (b0 != null && b0.Tag is SideItem s0) return (s0, b0);
+            if (FindAncestor<Border>(e.Source) is Border bb && ReferenceEquals(bb, PlacesDropHint)) return (null, null);
+        }
+        var p = e.GetPosition(Sidebar);
+        Button best = null;
+        double bestD = double.MaxValue;
+        foreach (var b in Sidebar.GetVisualDescendants().OfType<Button>())
+        {
+            if (b.Tag is not SideItem) continue;
+            if (!b.IsEffectivelyVisible || b.Bounds.Height <= 0) continue;
+            var top = b.TranslatePoint(new Point(0, 0), Sidebar);
+            if (top == null) continue;
+            double y = top.Value.Y;
+            if (p.Y < y - 3 || p.Y > y + b.Bounds.Height + 3) continue;
+            double d = Math.Abs(p.Y - (y + b.Bounds.Height / 2));
+            if (d < bestD) { bestD = d; best = b; }
+        }
+        return (best?.Tag as SideItem, best);
+    }
+
     void SideItem_DragOver(object sender, DragEventArgs e)
     {
         RememberAllowed(e);
-        var s = SideItemFrom(e.Source);
-        if (s == null || FindAncestor<Border>(e.Source) is Border b && ReferenceEquals(b, PlacesDropHint)) { PlacesHint_DragOver(e); return; }
+        var (s, btn) = SideTarget(e);
+        if (s == null || FindAncestor<Border>(e.Source) is Border b && ReferenceEquals(b, PlacesDropHint))
+        {
+            SetSideDropButton(null);
+            springSideItem = null;
+            PlacesHint_DragOver(e);
+            return;
+        }
         e.Handled = true;
         e.DragEffects = DragDropEffects.None;
         if (s.Kind == "recycle" && TryGetDropFiles(e.DataTransfer, out _))
+        {
             e.DragEffects = DragDropEffects.Move;
+            SetSideDropButton(btn);
+        }
         else if (!IsTag(s.Path) && s.Kind is not ("recycle" or "connect" or "server" or "unmounted") && TryGetDropFiles(e.DataTransfer, out var files))
+        {
             e.DragEffects = ChooseEffect(e, files, s.Path);
+            if (e.DragEffects != DragDropEffects.None)
+            {
+                SetSideDropButton(btn);
+                // hover a moment over a folder in the sidebar: it opens in the main view, then the drop lands there
+                if (Directory.Exists(s.Path) && !Same(s.Path, current?.Path) && (!ReferenceEquals(springSideItem, s) || !springTimer.IsEnabled))
+                {
+                    springSideItem = s;
+                    springTimer.Stop();
+                    springTimer.Start();
+                }
+            }
+        }
+    }
+
+    void SetSideDropButton(Button b)
+    {
+        if (ReferenceEquals(sideDropButton, b)) return;
+        if (sideDropButton != null) sideDropButton.Classes.Remove("droptarget");
+        sideDropButton = b;
+        if (b != null && !b.Classes.Contains("droptarget")) b.Classes.Add("droptarget");
     }
 
     void SideItem_Drop(object sender, DragEventArgs e)
     {
-        var s = SideItemFrom(e.Source);
+        var (s, _) = SideTarget(e);
+        SetSideDropButton(null);
+        springSideItem = null;
         if (s == null) { PlacesHint_Drop(e); return; }
         e.Handled = true;
         if (s.Kind == "recycle" && TryGetDropFiles(e.DataTransfer, out var binned))
             RecycleDropped(binned);
         else if (!IsTag(s.Path) && s.Kind is not ("recycle" or "connect" or "server" or "unmounted") && TryGetDropFiles(e.DataTransfer, out var files))
-            DoTransfer(files, s.Path, ChooseEffect(e, files, s.Path));
+            CompleteDrop(files, s.Path, e);
     }
 
     static List<string> DroppedFolders(IDataTransfer data)
@@ -367,7 +483,11 @@ public partial class MainWindow
     {
         var p = e.GetPosition(Sidebar);
         if (p.X < 0 || p.Y < 0 || p.X >= Sidebar.Bounds.Width || p.Y >= Sidebar.Bounds.Height)
+        {
             PlacesDropHint.IsVisible = false;
+            SetSideDropButton(null);
+            springSideItem = null;
+        }
     }
 
     void PlacesHint_DragOver(DragEventArgs e)
@@ -487,9 +607,7 @@ public partial class MainWindow
         springTab = null;
         if (e.DataTransfer.Contains(TabFormat)) { SaveSoon(); return; }
         if (TabFrom(e.Source) is not TabState t || IsTag(t.Path) || !TryGetDropFiles(e.DataTransfer, out var files)) return;
-        var eff = ChooseEffect(e, files, t.Path);
-        e.DragEffects = eff;
-        DoTransfer(files, t.Path, eff);
+        CompleteDrop(files, t.Path, e);
     }
 
     // =====================================================================
@@ -510,11 +628,7 @@ public partial class MainWindow
     {
         e.Handled = true;
         if (CrumbFrom(e.Source) is Crumb c && c.Path != null && !IsTag(c.Path) && !Archives.IsArc(c.Path) && TryGetDropFiles(e.DataTransfer, out var files))
-        {
-            var eff = ChooseEffect(e, files, c.Path);
-            e.DragEffects = eff;
-            DoTransfer(files, c.Path, eff);
-        }
+            CompleteDrop(files, c.Path, e);
     }
 
     // =====================================================================

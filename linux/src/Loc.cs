@@ -523,6 +523,8 @@ public static class Loc
         ["Space to preview  ·  Enter to open"] = "Leertaste für Vorschau  ·  Eingabe zum Öffnen",
         ["and {0} more…"] = "und {0} weitere…",
         ["Scroll left/right"] = "Nach links/rechts scrollen",
+        ["Drop into “{0}”"] = "Ablegen in „{0}“",
+        ["Create link here"] = "Verknüpfung hierher",
     };
 }
 
