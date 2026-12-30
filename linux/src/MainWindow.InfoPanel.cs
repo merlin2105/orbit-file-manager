@@ -123,7 +123,9 @@ public partial class MainWindow
     void InitInfoPanel()
     {
         infoOpen = S.InfoPanel;
-        InfoPanel.IsVisible = infoOpen;
+        InfoPanel.IsVisible = InfoResizeGrip.IsVisible = infoOpen;
+        ContentHost.SizeChanged += (_, _) => ApplyInfoPanelWidth();
+        ApplyInfoPanelWidth();
         if (InfoBtn != null) InfoBtn.IsChecked = infoOpen;
         UpdateInfoPanel();
     }
@@ -144,11 +146,50 @@ public partial class MainWindow
     internal void SetInfoPanel(bool open)
     {
         infoOpen = open;
-        InfoPanel.IsVisible = open;
+        InfoPanel.IsVisible = InfoResizeGrip.IsVisible = open;
+        ApplyInfoPanelWidth();
         if (InfoBtn != null && InfoBtn.IsChecked != open) InfoBtn.IsChecked = open;
         S.InfoPanel = open;
         SaveSoon();
         UpdateInfoPanel();
+    }
+
+    double MaxInfoPanelWidth => Math.Clamp(ContentHost.Bounds.Width - 240, 220, 720);
+
+    void ApplyInfoPanelWidth()
+    {
+        var preferred = double.IsFinite(S.InfoPanelWidth) ? S.InfoPanelWidth : 300;
+        var width = Math.Clamp(preferred, 220, MaxInfoPanelWidth);
+        InfoPanel.Width = width;
+        InfoPreviewBox.Height = Math.Round(width * 190 / 300);
+    }
+
+    double infoResizeStartX, infoResizeStartWidth;
+
+    void InfoResize_Pressed(object sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(InfoResizeGrip).Properties.IsLeftButtonPressed) return;
+        infoResizeStartX = e.GetPosition(ContentHost).X;
+        infoResizeStartWidth = InfoPanel.Width;
+        e.Pointer.Capture(InfoResizeGrip);
+        e.Handled = true;
+    }
+
+    void InfoResize_Moved(object sender, PointerEventArgs e)
+    {
+        if (e.Pointer.Captured != InfoResizeGrip) return;
+        S.InfoPanelWidth = Math.Clamp(infoResizeStartWidth + infoResizeStartX - e.GetPosition(ContentHost).X,
+            220, MaxInfoPanelWidth);
+        ApplyInfoPanelWidth();
+        SaveSoon();
+        e.Handled = true;
+    }
+
+    void InfoResize_Released(object sender, PointerReleasedEventArgs e)
+    {
+        if (e.Pointer.Captured != InfoResizeGrip) return;
+        e.Pointer.Capture(null);
+        e.Handled = true;
     }
 
     void AddInfoRow(string label, string value, bool mono = false)
@@ -170,8 +211,11 @@ public partial class MainWindow
 
     void UpdateInfoPanel()
     {
-        if (!infoOpen) return;
         infoCts?.Cancel();
+        InfoCadView.SetMesh(null);
+        InfoCadView.IsVisible = false;
+        InfoImage.IsVisible = true;
+        if (!infoOpen) return;
         var cts = infoCts = new CancellationTokenSource();
         InfoRows.Children.Clear();
         InfoImage.Source = null;
@@ -227,6 +271,30 @@ public partial class MainWindow
                 AddInfoRow(Loc.T("Size"), Fmt.Size(scan.bytes));
                 InfoHint.Text = Loc.T("Stopped after 5 s — the numbers are partial.");
                 InfoHint.IsVisible = !scan.complete;
+                return;
+            }
+            if (!f.IsRemote && !f.InArchive && CadPreviewMesh.Supports(f.FullPath))
+            {
+                InfoImage.Source = f.LargeIcon;
+                InfoHint.Text = Loc.T("Loading 3D preview…");
+                InfoHint.IsVisible = true;
+                try
+                {
+                    var mesh = await Task.Run(() => CadPreviewView.Normalize(CadPreviewMesh.Load(f.FullPath, ct), ct), ct);
+                    if (ct.IsCancellationRequested) return;
+                    if (mesh.Length > 0)
+                    {
+                        InfoCadView.SetMesh(mesh);
+                        InfoCadView.IsVisible = true;
+                        InfoImage.IsVisible = false;
+                        InfoHint.Text = Loc.T("Drag to rotate · Scroll to zoom · Double-click to reset");
+                    }
+                    else InfoHint.Text = Loc.T("Interactive 3D preview unavailable");
+                }
+                catch (Exception) when (!ct.IsCancellationRequested)
+                {
+                    InfoHint.Text = Loc.T("Interactive 3D preview unavailable");
+                }
                 return;
             }
             var extra = await Task.Run(() => BuildExtra(f, ct), ct);

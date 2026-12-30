@@ -15,6 +15,12 @@ rm -rf "$out" "$root/dist/$name.tar.gz"
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
   -p:DebugType=None -p:DebugSymbols=false
 rm -f "$out"/*.pdb
+if [[ "$(uname -m):$rid" == x86_64:linux-x64 || "$(uname -m):$rid" == aarch64:linux-arm64 ]]; then
+  if command -v g++ >/dev/null && [[ -f /usr/include/opencascade/STEPControl_Reader.hxx ]]; then
+    g++ -O2 -std=c++17 -I/usr/include/opencascade "$here/tools/orbit-step-mesh.cpp" \
+      -o "$out/orbit-step-mesh" -lTKDESTEP -lTKXSBase -lTKMesh -lTKBRep -lTKTopAlgo -lTKMath -lTKernel -lTKShHealing
+  fi
+fi
 cp "$here/packaging/install.sh" "$here/packaging/uninstall.sh" "$here/packaging/orbit.desktop" "$out/"
 cp "$here/Assets/orbit.png" "$out/orbit.png"
 chmod 755 "$out/orbit" "$out/install.sh" "$out/uninstall.sh"

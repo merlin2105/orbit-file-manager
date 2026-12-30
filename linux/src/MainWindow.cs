@@ -95,6 +95,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = this;
         Icon = AppIcon;
+        OpenWindows.Add(this);
         Closing += Window_Closing;
 
         fsTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => FlushFsEvents());
@@ -201,13 +202,8 @@ public partial class MainWindow : Window
 
     void OnClosing(object sender, WindowClosingEventArgs e)
     {
-        CaptureState();
-        S.Save();
         StopWatcher();
         StopMedia();
-        Sftp.DisconnectAll();
-        SearchService.Stop();
-        CloudMount.UnmountAll();
     }
 
     // =====================================================================
@@ -825,11 +821,20 @@ public partial class MainWindow : Window
     void Refresh_Click(object sender, RoutedEventArgs e) => LoadCurrent(keepSelection: true);
     void Star_Click(object sender, RoutedEventArgs e) => ToggleBookmark(null);
 
+    FileActivity trashLoadActivity;
+    CancellationTokenSource trashLoadCancellation;
+
     async void LoadCurrent(string select = null, bool keepSelection = false)
     {
         if (current == null) return;
         int ver = ++loadVersion;
         string path = current.Path;
+        trashLoadActivity?.Dispose();
+        trashLoadCancellation?.Cancel();
+        using var trashCancellation = RecycleBin.Is(path) ? new CancellationTokenSource() : null;
+        trashLoadCancellation = trashCancellation;
+        using var activity = RecycleBin.Is(path) ? BeginFileActivity(Loc.T("Loading Trash…")) : null;
+        trashLoadActivity = activity;
         var list0 = ActiveList;
         var keep = keepSelection ? list0.SelectedItems.Cast<FileItem>().Select(f => f.FullPath).ToList() : null;
         double keepOffset = keepSelection ? (ScrollOf(list0)?.Offset.Y ?? 0) : 0;
@@ -868,8 +873,9 @@ public partial class MainWindow : Window
         {
             try
             {
-                result = await Task.Run(() => RecycleBin.Is(path) ? RecycleBin.List() : tagPaths != null ? FromPaths(tagPaths) : Archives.IsArc(path) ? Archives.List(path) : remote ? Sftp.List(path) : Enumerate(path));
+                result = await Task.Run(() => trashCancellation != null ? RecycleBin.List(trashCancellation.Token) : tagPaths != null ? FromPaths(tagPaths) : Archives.IsArc(path) ? Archives.List(path) : remote ? Sftp.List(path) : Enumerate(path));
             }
+            catch (OperationCanceledException) when (trashCancellation?.IsCancellationRequested == true) { return; }
             catch (Exception ex) when (remote) { err = Sftp.Describe(ex); }
             catch (Exception ex) when (Archives.IsArc(path)) { err = ArchiveError(ex); }
             catch (UnauthorizedAccessException) { err = "You don't have permission to view this folder."; }
@@ -877,6 +883,8 @@ public partial class MainWindow : Window
             catch (Exception ex) { err = ex.Message; }
         }
 
+        if (trashCancellation != null && ReferenceEquals(trashLoadCancellation, trashCancellation))
+            trashLoadCancellation = null;
         if (ver != loadVersion) return; // user navigated somewhere else meanwhile
 
         loading = false;

@@ -446,7 +446,7 @@ public sealed class BoolToOpacityConverter : IValueConverter
 
 public static class Fmt
 {
-    static readonly string[] Units = { "B", "KB", "MB", "GB", "TB", "PB" };
+    static readonly string[] Units = { "B", "KiB", "MiB", "GiB", "TiB", "PiB" };
 
     public static string Size(long bytes)
     {

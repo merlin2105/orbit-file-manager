@@ -39,7 +39,7 @@ public static class IconService
         { ".mp4", ".mkv", ".mov", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".3gp", ".flv", ".ogv" };
     public static readonly HashSet<string> CoverExts = new(StringComparer.OrdinalIgnoreCase) { ".mp3", ".flac", ".m4a", ".ogg", ".opus" };
     static readonly HashSet<string> ModelExts = new(StringComparer.OrdinalIgnoreCase)
-        { ".stl", ".obj", ".3mf", ".ply", ".glb", ".gltf" };
+        { ".stl", ".step", ".stp", ".obj", ".3mf", ".ply", ".glb", ".gltf" };
     static readonly HashSet<string> ThumbExts = new(ImageExts.Concat(VideoExts).Concat(CoverExts).Concat(new[] { ".pdf", ".svg" }), StringComparer.OrdinalIgnoreCase);
     static readonly HashSet<string> MediaExts = new(ImageExts.Concat(VideoExts), StringComparer.OrdinalIgnoreCase);
 
@@ -225,10 +225,16 @@ public static class IconService
     static IImage Thumbnail(string path, int px)
     {
         var ext = Path.GetExtension(path);
+        if (CadPreviewMesh.Supports(path) && !ext.Equals(".3mf", StringComparison.OrdinalIgnoreCase))
+        {
+            try { return CadPreviewView.Thumbnail(path, px); }
+            catch { return null; }
+        }
         var cached = FromXdgCache(path, px);
         if (cached != null) return cached;
         try
         {
+            if (CadPreviewMesh.Supports(path)) return CadPreviewView.Thumbnail(path, px);
             if (ext.Equals(".svg", StringComparison.OrdinalIgnoreCase)) return Render.SvgFile(path, px);
             if (ImageExts.Contains(ext))
             {

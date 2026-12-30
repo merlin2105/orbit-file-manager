@@ -343,7 +343,8 @@ public partial class MainWindow
         bool ctrl = (m & KeyModifiers.Control) != 0, shift = (m & KeyModifiers.Shift) != 0, alt = (m & KeyModifiers.Alt) != 0;
         var focused = FocusManager?.GetFocusedElement();
         bool inText = focused is TextBox;
-        bool inList = ActiveList.IsKeyboardFocusWithin && !inText;
+        bool inList = !inText && (ActiveList.IsKeyboardFocusWithin || focused is null || ReferenceEquals(focused, this)
+            || (ActiveList.SelectedItems?.Count ?? 0) > 0);
 
         // Find anything palette: while open, keys belong to it.
         if (findOpen)

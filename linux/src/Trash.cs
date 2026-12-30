@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 
 namespace Orbit;
 
@@ -65,14 +66,17 @@ public static class RecycleBin
         return best;
     }
 
-    /// <summary>Every trash folder that belongs to you: the home trash and one per mounted drive.</summary>
+    /// <summary>Every trash folder that belongs to you: the home trash and those on mounted local drives.</summary>
     public static IEnumerable<(string Dir, string Top)> BinFolders()
     {
         yield return (HomeTrash, null);
         var seen = new HashSet<string>(StringComparer.Ordinal) { HomeTrash };
-        foreach (var (m, _, fs) in Mounts())
+        foreach (var (m, device, fs) in Mounts())
         {
-            if (fs is "proc" or "sysfs" or "tmpfs" or "devtmpfs" or "cgroup2" or "overlay" or "squashfs" or "autofs" or "fuse.portal" or "fuse.gvfsd-fuse") continue;
+            // Cloud and network mounts can hang or contain many remote trash entries.
+            if (!device.StartsWith("/dev/", StringComparison.Ordinal) || device == "/dev/fuse" ||
+                fs is "squashfs" or "iso9660" or "udf" ||
+                (fs.StartsWith("fuse", StringComparison.Ordinal) && fs != "fuseblk")) continue;
             foreach (var cand in new[] { System.IO.Path.Combine(m, ".Trash", Uid), System.IO.Path.Combine(m, ".Trash-" + Uid) })
             {
                 bool ok;
@@ -85,34 +89,41 @@ public static class RecycleBin
     // ------------------------------------------------------------------
     // Listing
     // ------------------------------------------------------------------
-    public static List<FileItem> List()
+    public static List<FileItem> List(CancellationToken ct = default)
     {
         var list = new List<FileItem>();
+        ct.ThrowIfCancellationRequested();
         foreach (var (dir, top) in BinFolders())
         {
+            ct.ThrowIfCancellationRequested();
             var infoDir = System.IO.Path.Combine(dir, "info");
-            IEnumerable<string> infos;
-            try { infos = Directory.EnumerateFiles(infoDir, "*.trashinfo").ToList(); } catch { continue; }
-            foreach (var info in infos)
+            try
             {
-                try
+                foreach (var info in Directory.EnumerateFiles(infoDir, "*.trashinfo"))
                 {
-                    var (original, deleted) = ReadInfo(info, top);
-                    if (string.IsNullOrEmpty(original)) continue;
-                    var data = System.IO.Path.Combine(dir, "files", System.IO.Path.GetFileNameWithoutExtension(info));
-                    bool isDir = Directory.Exists(data);
-                    long size = 0;
-                    if (!isDir)
+                    ct.ThrowIfCancellationRequested();
+                    try
                     {
-                        var fi = new FileInfo(data);
-                        if (!fi.Exists && fi.LinkTarget == null) continue;
-                        try { size = fi.Length; } catch { }
+                        var (original, deleted) = ReadInfo(info, top);
+                        if (string.IsNullOrEmpty(original)) continue;
+                        var data = System.IO.Path.Combine(dir, "files", System.IO.Path.GetFileNameWithoutExtension(info));
+                        bool isDir = Directory.Exists(data);
+                        long size = 0;
+                        if (!isDir)
+                        {
+                            var fi = new FileInfo(data);
+                            if (!fi.Exists && fi.LinkTarget == null) continue;
+                            try { size = fi.Length; } catch { }
+                        }
+                        list.Add(FileItem.Recycled(data, info, original, deleted, size, isDir));
                     }
-                    list.Add(FileItem.Recycled(data, info, original, deleted, size, isDir));
+                    catch { }
                 }
-                catch { }
             }
+            catch (OperationCanceledException) { throw; }
+            catch { }
         }
+        ct.ThrowIfCancellationRequested();
         return list;
     }
 

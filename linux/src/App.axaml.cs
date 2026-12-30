@@ -50,16 +50,15 @@ public partial class App : Application
             MainWindow.BackgroundEnabled = !oneShot;
             if (!oneShot && MainWindow.TryHandOver(preview ?? start))
             {
-                // another Orbit is already running (maybe hidden in the background): it takes the folder
-                desktop.Shutdown();
-                return;
+                // another Orbit is already running (maybe hidden in the background): it opens a new window
+                Environment.Exit(0);
             }
             var w = new MainWindow(preview ?? start, preview);
             desktop.MainWindow = w;
-            desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+            desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
             desktop.ShutdownRequested += (_, _) => MainWindow.AllowExit();
-            if (!oneShot) MainWindow.StartListener(path => w.ShowFromBackground(path));
-            if (!oneShot) FileManager1.Start(w.ShowFromUris);
+            if (!oneShot) MainWindow.StartListener(path => MainWindow.OpenFromInstance(path));
+            if (!oneShot) FileManager1.Start(MainWindow.ShowUris);
         }
         base.OnFrameworkInitializationCompleted();
     }

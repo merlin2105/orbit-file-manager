@@ -27,7 +27,7 @@ public static class FileOps
         Run(Loc.T("Copying"), src.ToList(), dest, false, renameOnCollision, owner, done);
 
     public static void Move(IEnumerable<string> src, string dest, Window owner, Action done = null) =>
-        Run("Moving", src.ToList(), dest, true, false, owner, done);
+        Run(Loc.T("Moving"), src.ToList(), dest, true, false, owner, done);
 
     /// <summary>Creates symbolic links for the given items inside <paramref name="dest"/> ("drop as link").</summary>
     public static void Link(IEnumerable<string> src, string dest, Window owner)
@@ -69,8 +69,11 @@ public static class FileOps
     public static void Delete(IEnumerable<string> src, bool recycle, Window owner, Action done = null)
     {
         var list = src.ToList();
+        if (list.Count == 0) return;
+        var activity = (owner as MainWindow)?.BeginFileActivity(Loc.T("Deleting…"));
         _ = Task.Run(async () =>
         {
+            using var deleteActivity = activity;
             var failed = new List<(string path, string error)>();
             var trashed = new List<(string orig, string data, string info)>();
             foreach (var p in list)
@@ -151,7 +154,8 @@ public static class FileOps
     {
         public string Verb;
         public long TotalBytes, DoneBytes;
-        public int TotalFiles, DoneFiles;
+        public int DoneFiles;
+        public volatile bool Measured;
         public string Current;
         public CancellationTokenSource Cts = new();
         public Conflict Policy = Conflict.Ask;
@@ -164,6 +168,7 @@ public static class FileOps
     {
         if (src.Count == 0 || dest == null) return;
         var job = new Job { Verb = verb, Owner = owner, Policy = renameOnCollision ? Conflict.KeepBoth : Conflict.Ask };
+        var activity = (owner as MainWindow)?.BeginFileActivity(verb);
         ProgressWindow win = null;
         var showTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         showTimer.Tick += (_, _) =>
@@ -174,7 +179,13 @@ public static class FileOps
             win.Update(job.DoneBytes, job.TotalBytes, job.Current);
         };
         var tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
-        tick.Tick += (_, _) => win?.Update(job.DoneBytes, job.TotalBytes, job.Current);
+        tick.Tick += (_, _) =>
+        {
+            long doneBytes = Interlocked.Read(ref job.DoneBytes);
+            long totalBytes = job.Measured ? job.TotalBytes : 0;
+            win?.Update(doneBytes, totalBytes, job.Current);
+            activity?.Report(totalBytes > 0 ? Math.Clamp(100.0 * doneBytes / totalBytes, 0, 100) : null);
+        };
         job.HideProgress = () => { showTimer.Stop(); win?.Close(); win = null; };
         job.ShowProgressSoon = showTimer.Start;
         showTimer.Start();
@@ -186,8 +197,10 @@ public static class FileOps
             try
             {
                 // sizes first, so the bar means something
-                foreach (var s in src) Measure(s, job);
-                foreach (var s in src)
+                var sources = src.Select(path => (Path: path, Size: Measure(path, job.Cts.Token))).ToList();
+                job.TotalBytes = sources.Sum(source => source.Size);
+                job.Measured = true;
+                foreach (var (s, size) in sources)
                 {
                     job.Cts.Token.ThrowIfCancellationRequested();
                     var name = Path.GetFileName(s.TrimEnd('/'));
@@ -198,7 +211,7 @@ public static class FileOps
                         job.Current = name;
                         if (Directory.Exists(s) && new DirectoryInfo(s).LinkTarget == null) Directory.Move(s, target); else File.Move(s, target);
                         movedPairs.Add((s, target));
-                        job.DoneBytes += SizeOf(s, target);
+                        Interlocked.Add(ref job.DoneBytes, size);
                         continue;
                     }
                     var landed = Transfer(s, target, job, move);
@@ -220,6 +233,7 @@ public static class FileOps
                 showTimer.Stop();
                 tick.Stop();
                 win?.Close();
+                activity?.Dispose();
             });
             if (job.Errors.Count > 0)
                 Failed?.Invoke(job.Errors.Count == 1 ? $"Couldn't {(move ? "move" : "copy")}: {job.Errors[0]}" : $"{job.Errors.Count} items couldn't be {(move ? "moved" : "copied")}: {job.Errors[0]}");
@@ -227,28 +241,32 @@ public static class FileOps
         });
     }
 
-    static long SizeOf(string src, string target)
-    {
-        try { return File.Exists(target) ? new FileInfo(target).Length : 0; } catch { return 0; }
-    }
-
     static bool Exists(string p) => File.Exists(p) || Directory.Exists(p) || new FileInfo(p).LinkTarget != null;
 
-    static void Measure(string p, Job job)
+    static long Measure(string p, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        long bytes = 0;
         try
         {
             var fi = new FileInfo(p);
-            if (fi.LinkTarget != null || fi.Exists) { job.TotalBytes += fi.LinkTarget != null ? 0 : fi.Length; job.TotalFiles++; return; }
-            foreach (var f in new DirectoryInfo(p).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 }))
+            if (fi.LinkTarget != null) return 0;
+            if (fi.Exists) return fi.Length;
+            var options = new EnumerationOptions
             {
-                job.Cts.Token.ThrowIfCancellationRequested();
-                try { job.TotalBytes += f.LinkTarget != null ? 0 : f.Length; } catch { }
-                job.TotalFiles++;
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.ReparsePoint
+            };
+            foreach (var f in new DirectoryInfo(p).EnumerateFiles("*", options))
+            {
+                ct.ThrowIfCancellationRequested();
+                try { bytes += f.Length; } catch { }
             }
         }
         catch (OperationCanceledException) { throw; }
         catch { }
+        return bytes;
     }
 
     static string Transfer(string src, string target, Job job, bool move)
@@ -292,7 +310,7 @@ public static class FileOps
             else
             {
                 var c = Resolve(job, target, false);
-                if (c == Conflict.Skip) { job.DoneBytes += isLink ? 0 : info.Length; return null; }
+                if (c == Conflict.Skip) { Interlocked.Add(ref job.DoneBytes, isLink ? 0 : info.Length); return null; }
                 if (c == Conflict.KeepBoth) target = UniqueName(target);
                 else if (Directory.Exists(target) && new FileInfo(target).LinkTarget == null) Directory.Delete(target, true);
                 else File.Delete(target);
@@ -316,7 +334,7 @@ public static class FileOps
                     {
                         if (ct.IsCancellationRequested) break;
                         o.Write(buf, 0, n);
-                        job.DoneBytes += n;
+                        Interlocked.Add(ref job.DoneBytes, n);
                     }
                 }
                 if (ct.IsCancellationRequested) { try { File.Delete(tmp); } catch { } ct.ThrowIfCancellationRequested(); }

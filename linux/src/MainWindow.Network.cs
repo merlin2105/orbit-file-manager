@@ -402,6 +402,7 @@ public partial class MainWindow
                 if (!await Dialog.Ask(this, "Upload", $"{what} on the server. Replace?", "Replace", Loc.T("Cancel"), yesIsDefault: false)) return;
             }
         }
+        using var activity = BeginFileActivity(Loc.T("Uploading…"));
         Toast(files.Length == 1 ? $"Uploading “{IOPath.GetFileName(files[0])}”…" : $"Uploading {files.Length} items…");
         try
         {
@@ -416,6 +417,7 @@ public partial class MainWindow
     {
         targetDir ??= Xdg.UserDir("DOWNLOAD", "Downloads");
         Directory.CreateDirectory(targetDir);
+        using var activity = BeginFileActivity(Loc.T("Downloading…"));
         Toast(sel.Count == 1 ? $"Downloading “{sel[0].Name}”…" : $"Downloading {sel.Count} items…");
         var done = new List<string>();
         try
@@ -440,6 +442,7 @@ public partial class MainWindow
     async void CopyRemoteToClipboard(List<FileItem> sel)
     {
         var dir = IOPath.Combine(IOPath.GetTempPath(), "Orbit-" + Environment.UserName, "clipboard", Guid.NewGuid().ToString("N")[..8]);
+        using var activity = BeginFileActivity(Loc.T("Downloading…"));
         Toast(Loc.T("Downloading so you can paste it anywhere…"));
         var paths = new List<string>();
         try

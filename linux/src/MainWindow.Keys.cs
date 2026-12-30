@@ -21,6 +21,7 @@ public partial class MainWindow
         new("preview", Loc.T("General"), Loc.T("Preview selected item"), "Space", KeyScope.InFileList),
         new("properties", Loc.T("General"), Loc.T("Properties"), "Alt+Enter", KeyScope.NotTyping),
 
+        new("newWindow", Loc.T("General"), Loc.T("New window"), "Ctrl+N", KeyScope.Anywhere),
         new("newTab", Loc.T("Tabs"), Loc.T("New tab"), "Ctrl+T", KeyScope.Anywhere),
         new("closeTab", Loc.T("Tabs"), Loc.T("Close tab"), "Ctrl+W", KeyScope.Anywhere),
         new("nextTab", Loc.T("Tabs"), Loc.T("Next tab"), "Ctrl+Tab", KeyScope.Anywhere),
@@ -71,6 +72,7 @@ public partial class MainWindow
         ["undo"] = UndoLastAction,
         ["info"] = ToggleInfoPanel,
         ["properties"] = ShowProperties,
+        ["newWindow"] = () => OpenNewWindow(),
         ["newTab"] = () => AddTab(IsTag(current?.Path) ? Home : current?.Path ?? Home, true),
         ["closeTab"] = () => CloseTab(current),
         ["nextTab"] = () => CycleTab(1),

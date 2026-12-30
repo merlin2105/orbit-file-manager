@@ -143,11 +143,8 @@ public partial class MainWindow
         var menu = new ContextMenu();
         if (sel.Count == 0)
         {
-            var (count, bytes) = RecycleBin.Totals();
-            menu.Items.Add(MI(count == 0 ? Loc.T("The Trash is empty") : $"{count:N0} item{(count == 1 ? "" : "s")} · {Fmt.Size(bytes)}", "", null, null, false));
-            menu.Items.Add(new Separator());
             menu.Items.Add(MI(Loc.T("Restore all items"), "", () => RestoreRecycled(view.ToList()), null, view.Count > 0));
-            menu.Items.Add(MI(Loc.T("Empty Trash…"), "", EmptyRecycleBin, null, count > 0));
+            menu.Items.Add(MI(Loc.T("Empty Trash…"), "", EmptyRecycleBin, null, !emptyingTrash));
             menu.Items.Add(new Separator());
             menu.Items.Add(MI(Loc.T("Refresh"), "", () => LoadCurrent(keepSelection: true), "F5"));
             menu.Items.Add(MI(Loc.T("Open in File Manager"), "", () => Try(() => Shell.Open("trash:///"))));
@@ -173,14 +170,16 @@ public partial class MainWindow
         menu.Items.Add(MI(Loc.T("Open"), "", () => OpenSide(s, false)));
         menu.Items.Add(MI(Loc.T("Open in new tab"), "", () => OpenSide(s, true)));
         menu.Items.Add(new Separator());
-        menu.Items.Add(MI(Loc.T("Empty Trash…"), "", EmptyRecycleBin, null, RecycleBin.Totals().Count > 0));
+        menu.Items.Add(MI(Loc.T("Empty Trash…"), "", EmptyRecycleBin, null, !emptyingTrash));
         menu.Items.Add(MI(Loc.T("Open in File Manager"), "", () => Try(() => Shell.Open("trash:///"))));
     }
 
     async void RestoreRecycled(List<FileItem> sel)
     {
         if (sel.Count == 0) return;
+        using var activity = BeginFileActivity(Loc.T("Restoring from Trash…"));
         var (restored, errors) = await Task.Run(() => RecycleBin.Restore(sel));
+        activity.Dispose();
         if (restored.Count > 0)
             Toast(restored.Count == 1 ? $"Restored “{Path.GetFileName(restored[0])}” to {Path.GetDirectoryName(restored[0])}" : $"Restored {restored.Count} items");
         if (errors.Count > 0)
@@ -194,23 +193,35 @@ public partial class MainWindow
         if (sel.Count == 0) return;
         var msg = sel.Count == 1 ? $"Permanently delete “{sel[0].Name}”?" : $"Permanently delete these {sel.Count} items?";
         if (!await Dialog.Ask(this, Loc.T("Delete permanently"), msg + "\n\nThey'll be gone for good — this can't be undone.", Loc.T("Delete"), Loc.T("Cancel"), warning: true, yesIsDefault: false)) return;
-        var errors = await Task.Run(() => RecycleBin.DeleteForever(sel));
+        List<string> errors;
+        using (BeginFileActivity(Loc.T("Deleting…")))
+            errors = await Task.Run(() => RecycleBin.DeleteForever(sel));
+        RefreshDrives();
         if (errors.Count > 0)
             await Dialog.Info(this, Loc.T("Delete permanently"), "Some items couldn't be deleted:\n\n" + string.Join("\n", errors.Take(8)), warning: true);
         else Toast(sel.Count == 1 ? $"Deleted “{sel[0].Name}” permanently" : $"Deleted {sel.Count} items permanently");
         LoadCurrent(keepSelection: false);
     }
 
+    bool emptyingTrash;
+
     async void EmptyRecycleBin()
     {
-        var (count, bytes) = RecycleBin.Totals();
-        if (count == 0) return;
-        if (!await Dialog.Ask(this, Loc.T("Empty Trash"), $"Permanently delete all {count:N0} item{(count == 1 ? "" : "s")} in the Trash ({Fmt.Size(bytes)})?\n\nThis can't be undone.",
-                Loc.T("Empty Trash"), Loc.T("Cancel"), warning: true, yesIsDefault: false)) return;
-        var errors = await Task.Run(RecycleBin.Empty);
-        if (errors.Count > 0) Toast($"{errors.Count} item(s) couldn't be deleted: {errors[0]}");
-        else Toast(Loc.T("The Trash is empty"));
-        if (RecycleBin.Is(current?.Path)) LoadCurrent(keepSelection: false);
+        if (emptyingTrash) return;
+        emptyingTrash = true;
+        try
+        {
+            if (!await Dialog.Ask(this, Loc.T("Empty Trash"), Loc.T("Permanently delete all items in the Trash? This can't be undone."),
+                    Loc.T("Empty Trash"), Loc.T("Cancel"), warning: true, yesIsDefault: false)) return;
+            List<string> errors;
+            using (BeginFileActivity(Loc.T("Emptying Trash…")))
+                errors = await Task.Run(RecycleBin.Empty);
+            RefreshDrives();
+            if (errors.Count > 0) Toast($"{errors.Count} item(s) couldn't be deleted: {errors[0]}");
+            else Toast(Loc.T("The Trash is empty"));
+            if (RecycleBin.Is(current?.Path)) LoadCurrent(keepSelection: false);
+        }
+        finally { emptyingTrash = false; }
     }
 
     /// <summary>Files dropped on the sidebar's Trash are moved to it.</summary>

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 
@@ -17,6 +18,7 @@ namespace Orbit;
 public partial class MainWindow
 {
     static bool exitForReal;
+    static readonly System.Collections.Generic.List<MainWindow> OpenWindows = new();
 
     /// <summary>False for one-shot runs (auxiliary windows, the scripted test driver): then closing ends the process.</summary>
     internal static bool BackgroundEnabled = true;
@@ -84,8 +86,47 @@ public partial class MainWindow
     void Window_Closing(object? sender, WindowClosingEventArgs e)
     {
         exitForReal = true;
-        try { CaptureState(); S.Save(); } catch { }
+        bool last = OpenWindows.Count <= 1 && OpenWindows.Contains(this);
+        OpenWindows.Remove(this);
+        if (last)
+        {
+            try { CaptureState(); S.Save(); } catch { }
+            Sftp.DisconnectAll();
+            SearchService.Stop();
+            CloudMount.UnmountAll();
+        }
         foreach (var w in OwnedWindows.ToList()) w.Close();
+    }
+
+    /// <summary>Opens another Orbit window, starting in the current folder (Ctrl+N).</summary>
+    internal void OpenNewWindow(string path = null)
+    {
+        var target = path;
+        if (string.IsNullOrWhiteSpace(target))
+            target = current != null && !IsTag(current.Path) ? current.Path : Home;
+        var w = new MainWindow(target, null);
+        try { w.Position = new PixelPoint(Position.X + 40, Position.Y + 40); } catch { }
+        w.Show();
+        w.Activate();
+    }
+
+    /// <summary>A later launch handed a path to this instance: open it in a new window.</summary>
+    internal static void OpenFromInstance(string path)
+    {
+        var from = OpenWindows.LastOrDefault();
+        var w = new MainWindow(string.IsNullOrWhiteSpace(path) ? null : path);
+        if (from != null)
+        {
+            try { w.Position = new PixelPoint(from.Position.X + 40, from.Position.Y + 40); } catch { }
+        }
+        w.Show();
+        w.Activate();
+    }
+
+    internal static void ShowUris(string[] uris)
+    {
+        var target = OpenWindows.LastOrDefault();
+        if (target != null) target.ShowFromUris(uris);
     }
 
     /// <summary>Brings the hidden window back and goes to the folder a later launch asked for.</summary>
@@ -122,8 +163,9 @@ public partial class MainWindow
     internal void QuitForReal()
     {
         exitForReal = true;
-        try { CaptureState(); S.Save(); } catch { }
-        Close();
+        var windows = OpenWindows.ToList();
+        if (windows.Count == 0) { Close(); return; }
+        foreach (var w in windows) w.Close();
     }
 
     internal static void AllowExit() => exitForReal = true;

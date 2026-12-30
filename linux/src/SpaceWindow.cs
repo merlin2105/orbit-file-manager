@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,8 +15,7 @@ using Avalonia.Media;
 
 namespace Orbit;
 
-/// <summary>"Where your space goes": a read-only bubble map of what fills a folder or drive. It never deletes anything —
-/// "Show in Orbit" takes you to the item so you can decide there.</summary>
+/// <summary>"Where your space goes": a bubble map of what fills a folder or drive.</summary>
 public sealed class SpaceWindow : OrbitWindow
 {
     sealed class Node
@@ -31,8 +32,9 @@ public sealed class SpaceWindow : OrbitWindow
     string root;
     CancellationTokenSource cts;
     List<Node> nodes = new();
+    ConcurrentDictionary<string, List<Node>> scannedDirectories = new(StringComparer.Ordinal);
     int totalFiles;
-    bool scanning;
+    bool scanning, deleting;
     long driveTotal, driveUsed;
 
     const int MaxBubbles = 24;
@@ -41,7 +43,7 @@ public sealed class SpaceWindow : OrbitWindow
     readonly TextBlock pathText, driveName, driveFree, scanText, statusText, selTitle, selSub;
     readonly Border driveUsedBar, driveSelectedBar;
     readonly Grid driveBar;
-    readonly Button upBtn, showBtn;
+    readonly Button upBtn, showBtn, deleteBtn;
 
     public SpaceWindow(MainWindow owner, string path)
     {
@@ -134,11 +136,9 @@ public sealed class SpaceWindow : OrbitWindow
         var footer = new DockPanel { Margin = new Thickness(32, 10, 32, 24) };
         Grid.SetRow(footer, 3);
         statusText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 460 }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
-        DockPanel.SetDock(statusText, Dock.Left);
-        footer.Children.Add(statusText);
         var selPanel = new StackPanel { Orientation = Orientation.Horizontal };
         var selText = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 26, 0) };
-        selTitle = new TextBlock { Text = Loc.T("Nothing selected"), FontWeight = FontWeight.SemiBold, FontSize = 15, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis };
+        selTitle = new TextBlock { Text = Loc.T("Nothing selected"), FontWeight = FontWeight.SemiBold, FontSize = 15, MaxWidth = 220, TextTrimming = TextTrimming.CharacterEllipsis };
         selSub = new TextBlock { FontSize = 12.5 }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
         selText.Children.Add(selTitle);
         selText.Children.Add(selSub);
@@ -153,10 +153,17 @@ public sealed class SpaceWindow : OrbitWindow
         showBtn.IsEnabled = false;
         showBtn.Click += (_, _) => ShowSelected();
         selPanel.Children.Add(showBtn);
+        deleteBtn = Ui.Dlg(Loc.T("Delete"), false);
+        deleteBtn.Margin = new Thickness(8, 0, 0, 0);
+        deleteBtn.Padding = new Thickness(16, 11);
+        deleteBtn.IsVisible = false;
+        deleteBtn.Click += async (_, _) => await DeleteSelection();
+        selPanel.Children.Add(deleteBtn);
         var selCard = new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(22, 10, 10, 10), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Right, Child = selPanel }
             .Brush(Border.BackgroundProperty, "PanelBg").Brush(Border.BorderBrushProperty, "LineBrush");
         DockPanel.SetDock(selCard, Dock.Right);
         footer.Children.Add(selCard);
+        footer.Children.Add(statusText);
         grid.Children.Add(footer);
         SetBody(WithResizeGrips(grid));
 
@@ -191,6 +198,7 @@ public sealed class SpaceWindow : OrbitWindow
 
     void Up()
     {
+        if (deleting) return;
         var parent = Directory.GetParent(root.Length > 1 ? root.TrimEnd('/') : root)?.FullName;
         if (parent == null) return;
         root = parent;
@@ -208,6 +216,7 @@ public sealed class SpaceWindow : OrbitWindow
         nodes = new List<Node>();
         totalFiles = 0;
         scanning = true;
+        statusText.Text = "";
         pathText.Text = root;
         upBtn.IsEnabled = root != "/";
         UpdateDrive();
@@ -216,94 +225,175 @@ public sealed class SpaceWindow : OrbitWindow
         scanText.IsVisible = true;
         scanText.Text = Loc.T("Scanning…");
 
-        var progress = new Progress<(List<Node> snapshot, long bytes, int files)>(p =>
+        var progress = new Progress<int>(files =>
         {
-            if (ct.IsCancellationRequested) return;
-            nodes = p.snapshot;
-            totalFiles = p.files;
-            scanText.Text = "";
-            statusText.Text = $"Scanning…  {p.files:N0} files · {Fmt.Size(p.bytes)}";
-            Redraw();
+            if (!ct.IsCancellationRequested && scanning)
+                scanText.Text = $"{Loc.T("Scanning…")} {files:N0}";
         });
-        IProgress<(List<Node>, long, int)> report = progress;
         var dir = root;
+        var cached = scannedDirectories;
         List<Node> result;
         try
         {
-            result = await Task.Run(() => ScanFolder(dir, report, ct), ct);
+            (result, cached) = await Task.Run(() =>
+            {
+                if (cached.TryGetValue(dir, out var children))
+                    return (ReadFolder(dir, children, ct), cached);
+
+                var excluded = ExcludedMounts(dir, RecycleBin.Mounts());
+                var index = ScanTree(dir, excluded, progress, ct);
+                return (ReadFolder(dir, index[dir], ct), index);
+            }, ct);
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex)
         {
+            if (ct.IsCancellationRequested) return;
             scanning = false;
             scanText.Text = "Couldn't scan this folder: " + ex.Message;
             return;
         }
         if (ct.IsCancellationRequested) return;
+        scannedDirectories = cached;
         scanning = false;
         nodes = result;
         totalFiles = result.Sum(n => n.Files);
         scanText.IsVisible = nodes.Count == 0;
-        scanText.Text = nodes.Count == 0 ? "This folder is empty" : "";
-        long total = nodes.Sum(n => n.Size);
-        statusText.Text = $"{totalFiles:N0} files · {Fmt.Size(total)} in this folder. Click to select, double-click a folder to look inside.";
+        scanText.Text = nodes.Count == 0 ? Loc.T("This folder is empty") : "";
+        statusText.Text = $"{Loc.T("Logical file size")} · {Fmt.Size(nodes.Sum(n => n.Size))} · {totalFiles:N0} {Loc.T("files")}";
         Redraw();
         UpdateSelection();
     }
 
-    static List<Node> ScanFolder(string dir, IProgress<(List<Node>, long, int)> report, CancellationToken ct)
+    static HashSet<string> ExcludedMounts(string dir, List<(string Mount, string Device, string Fs)> mounts)
     {
-        var list = new List<Node>();
-        // stay on this drive and skip symlinks and the kernel's virtual folders
-        var top = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, ReturnSpecialDirectories = false };
-        var deep = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, RecurseSubdirectories = true, ReturnSpecialDirectories = false };
-        var virtualRoots = new HashSet<string> { "/proc", "/sys", "/dev", "/run" };
-        long bytes = 0;
-        int files = 0;
-        var last = DateTime.UtcNow;
-        var di = new DirectoryInfo(dir);
+        var origin = mounts.Where(m => dir == m.Mount ||
+            dir.StartsWith(m.Mount.TrimEnd('/') + "/", StringComparison.Ordinal))
+            .OrderByDescending(m => m.Mount.Length).FirstOrDefault();
+        return mounts.Where(m => m.Mount != origin.Mount &&
+            !(m.Fs == "btrfs" && origin.Fs == "btrfs" && m.Device == origin.Device))
+            .Select(m => m.Mount).ToHashSet(StringComparer.Ordinal);
+    }
 
-        foreach (var f in di.EnumerateFiles("*", top))
+    static readonly EnumerationOptions ScanOptions = new()
+    {
+        IgnoreInaccessible = true,
+        AttributesToSkip = FileAttributes.ReparsePoint
+    };
+
+    static FileSystemEnumerable<(string Path, long Size, bool IsDirectory)> Entries(string dir, bool filePaths)
+        => new(dir, (ref FileSystemEntry entry) => (
+            entry.IsDirectory || filePaths ? entry.ToFullPath() : null,
+            entry.IsDirectory ? 0 : entry.Length,
+            entry.IsDirectory), ScanOptions);
+
+    static ConcurrentDictionary<string, List<Node>> ScanTree(string dir, HashSet<string> excluded,
+        IProgress<int> progress, CancellationToken ct)
+    {
+        var index = new ConcurrentDictionary<string, List<Node>>(StringComparer.Ordinal);
+        var frontier = new List<Node>();
+        int files = 0;
+        long lastReport = Environment.TickCount64;
+
+        void ReadDirectory(Node folder)
         {
-            long len = 0;
-            try { len = f.Length; } catch { }
-            list.Add(new Node { Name = f.Name, Path = f.FullName, Size = len, Files = 1 });
-            bytes += len; files++;
-        }
-        foreach (var d in di.EnumerateDirectories("*", top))
-        {
+            var children = new List<Node>();
             ct.ThrowIfCancellationRequested();
-            if (virtualRoots.Contains(d.FullName)) continue;
-            var node = new Node { Name = d.Name, Path = d.FullName, IsDir = true };
-            list.Add(node);
             try
             {
-                foreach (var f in d.EnumerateFiles("*", deep))
+                foreach (var entry in Entries(folder.Path, false))
                 {
-                    long len = 0;
-                    try { len = f.Length; } catch { }
-                    node.Size += len; node.Files++;
-                    bytes += len; files++;
-                    if ((files & 1023) == 0)
+                    ct.ThrowIfCancellationRequested();
+                    if (entry.IsDirectory)
                     {
-                        ct.ThrowIfCancellationRequested();
-                        if ((DateTime.UtcNow - last).TotalMilliseconds > 600)
-                        {
-                            last = DateTime.UtcNow;
-                            report.Report((Snapshot(list), bytes, files));
-                        }
+                        if (!excluded.Contains(entry.Path))
+                            children.Add(new Node
+                            {
+                                Name = System.IO.Path.GetFileName(entry.Path),
+                                Path = entry.Path, IsDir = true
+                            });
+                    }
+                    else
+                    {
+                        folder.Size += entry.Size;
+                        folder.Files++;
                     }
                 }
             }
-            catch (OperationCanceledException) { throw; }
-            catch { }
-            report.Report((Snapshot(list), bytes, files));
+            catch (DirectoryNotFoundException) { }
+            catch (UnauthorizedAccessException) { }
+            index[folder.Path] = children;
+            int count = Interlocked.Add(ref files, folder.Files);
+            long previous = Volatile.Read(ref lastReport);
+            long now = Environment.TickCount64;
+            if (now - previous >= 500 && Interlocked.CompareExchange(ref lastReport, now, previous) == previous)
+                progress.Report(count);
         }
-        return list;
+
+        void CollectFrontier(Node folder, int depth)
+        {
+            if (depth == 3)
+            {
+                frontier.Add(folder);
+                return;
+            }
+            ReadDirectory(folder);
+            foreach (var child in index[folder.Path])
+                CollectFrontier(child, depth + 1);
+        }
+
+        void AddChildTotals(Node folder, Node child)
+        {
+            folder.Size += child.Size;
+            folder.Files += child.Files;
+        }
+
+        void ScanBranch(Node folder)
+        {
+            ReadDirectory(folder);
+            foreach (var child in index[folder.Path])
+            {
+                ScanBranch(child);
+                AddChildTotals(folder, child);
+            }
+        }
+
+        void FinishFrontierParents(Node folder, int depth)
+        {
+            if (depth == 3) return;
+            foreach (var child in index[folder.Path])
+            {
+                FinishFrontierParents(child, depth + 1);
+                AddChildTotals(folder, child);
+            }
+        }
+
+        // Split below /home/<user> so the biggest top-level folder can use several workers.
+        var rootNode = new Node { Path = dir };
+        CollectFrontier(rootNode, 0);
+        Parallel.ForEach(frontier, new ParallelOptions
+        {
+            CancellationToken = ct,
+            MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount)
+        }, ScanBranch);
+        FinishFrontierParents(rootNode, 0);
+        return index;
     }
 
-    static List<Node> Snapshot(List<Node> list) =>
-        list.Select(n => new Node { Name = n.Name, Path = n.Path, IsDir = n.IsDir, Size = n.Size, Files = n.Files }).ToList();
+    static List<Node> ReadFolder(string dir, List<Node> children, CancellationToken ct)
+    {
+        var result = children.Select(n => new Node
+        {
+            Name = n.Name, Path = n.Path, IsDir = true, Size = n.Size, Files = n.Files
+        }).ToList();
+        foreach (var entry in Entries(dir, true))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (entry.IsDirectory) continue;
+            result.Add(new Node { Name = System.IO.Path.GetFileName(entry.Path), Path = entry.Path, Size = entry.Size, Files = 1 });
+        }
+        return result;
+    }
 
     void UpdateDrive()
     {
@@ -313,7 +403,7 @@ public sealed class SpaceWindow : OrbitWindow
             var d = new DriveInfo(mount);
             var drive = Drives.List().FirstOrDefault(x => x.Mount == mount);
             driveName.Text = drive != null ? $"{drive.Name} ({mount})" : mount;
-            long used = d.TotalSize - d.AvailableFreeSpace;
+            long used = d.TotalSize - d.TotalFreeSpace;
             driveFree.Text = $"{Fmt.Size(used)} of {Fmt.Size(d.TotalSize)}";
             driveTotal = d.TotalSize;
             driveUsed = used;
@@ -454,7 +544,7 @@ public sealed class SpaceWindow : OrbitWindow
     // =====================================================================
     void Bubble_PointerPressed(object sender, PointerPressedEventArgs e)
     {
-        if (((Control)sender).Tag is not Node n || n.IsOther) return;
+        if (deleting || ((Control)sender).Tag is not Node n || n.IsOther) return;
         e.Handled = true;
         var pt = e.GetCurrentPoint(this);
         if (pt.Properties.IsRightButtonPressed)
@@ -500,7 +590,9 @@ public sealed class SpaceWindow : OrbitWindow
             selTitle.Text = Loc.T("Click a bubble");
             selSub.Text = $"{nodes.Count:N0} items" + (totalFiles > 0 ? $" · {totalFiles:N0} files" : "");
         }
-        showBtn.IsEnabled = sel.Count == 1 && !sel[0].IsOther;
+        showBtn.IsEnabled = sel.Count == 1 && !sel[0].IsOther && !deleting;
+        deleteBtn.IsVisible = sel.Count == 1 && !sel[0].IsOther;
+        deleteBtn.IsEnabled = !deleting;
 
         double w = driveBar.Bounds.Width > 0 ? driveBar.Bounds.Width : 384;
         if (driveTotal > 0)
@@ -509,6 +601,32 @@ public sealed class SpaceWindow : OrbitWindow
             driveUsedBar.Width = Math.Max(0, driveUsed * w / driveTotal);
             driveSelectedBar.Width = Math.Max(size > 0 ? 6 : 0, size * w / driveTotal);
         }
+    }
+
+    async Task DeleteSelection()
+    {
+        var selected = nodes.FirstOrDefault(n => n.Selected && !n.IsOther);
+        if (selected == null || scanning || deleting) return;
+
+        deleting = true;
+        UpdateSelection();
+        var ct = cts.Token;
+        if (!await Dialog.Ask(this, Loc.T("Move to Trash"),
+            string.Format(Loc.T("Move “{0}” to the Trash?"), selected.Name),
+            Loc.T("Delete"), Loc.T("Cancel"), warning: true, yesIsDefault: false) || ct.IsCancellationRequested)
+        {
+            deleting = false;
+            if (!ct.IsCancellationRequested) UpdateSelection();
+            return;
+        }
+
+        FileOps.Delete(new[] { selected.Path }, true, this, () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (ct.IsCancellationRequested) return;
+            deleting = false;
+            scannedDirectories.Clear();
+            Scan();
+        }));
     }
 
     void ShowSelected()

@@ -269,6 +269,7 @@ public partial class MainWindow
         AddToolItems(menu);
         menu.Items.Add(MI(Loc.T("Properties"), "", ShowProperties, "Alt+Enter", local || Selected().Any(f => !f.IsRemote)));
         menu.Items.Add(new Separator());
+        menu.Items.Add(MI(Loc.T("New window"), null, () => OpenNewWindow(), "Ctrl+N"));
         menu.Items.Add(MI(Loc.T("Settings"), "", () => OpenSettings(null), "Ctrl+,"));
         menu.Items.Add(MI(Loc.T("Quit Orbit"), "", QuitForReal, "Ctrl+Q"));
         OpenMenu(menu, (Control)sender, true);

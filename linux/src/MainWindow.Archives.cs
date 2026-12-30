@@ -95,6 +95,7 @@ public partial class MainWindow
     {
         if (destDir == null) return;
         Toast(sel.Count == 1 ? $"Extracting “{sel[0].Name}”…" : $"Extracting {sel.Count} items…");
+        using var activity = BeginFileActivity(Loc.T("Extracting…"));
         try
         {
             var (archive, _) = Archives.Parse(sel[0].FullPath);
@@ -108,6 +109,7 @@ public partial class MainWindow
     /// <summary>Extract whole archive files: into a new folder named after each (default) or straight into the folder.</summary>
     async void ExtractArchiveFiles(List<FileItem> archives, bool intoOwnFolder)
     {
+        using var activity = BeginFileActivity(Loc.T("Extracting…"));
         string last = null;
         foreach (var f in archives)
         {
@@ -140,6 +142,7 @@ public partial class MainWindow
         var dir = IOPath.GetDirectoryName(sel[0].FullPath)!;
         var baseName = sel.Count == 1 ? (sel[0].IsDir ? sel[0].Name : IOPath.GetFileNameWithoutExtension(sel[0].Name)) : Loc.T("Archive");
         var zip = IOPath.Combine(dir, UniqueName(dir, baseName, ".zip"));
+        using var activity = BeginFileActivity(Loc.T("Compressing…"));
         Toast($"Compressing into “{IOPath.GetFileName(zip)}”…");
         try
         {
