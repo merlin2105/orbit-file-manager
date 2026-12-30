@@ -208,7 +208,14 @@
       <Setter Property="IsHitTestVisible" Value="True"/>
     </Style>
     <Style Selector="Button.tileplay:pointerover">
-      <Setter Property="Opacity" Value="0.8"/>
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+      <Setter Property="Foreground" Value="#FFFFFF"/>
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="Button.tileplay:pressed">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+      <Setter Property="Foreground" Value="#FFFFFF"/>
+      <Setter Property="Opacity" Value="0.85"/>
     </Style>
     <Style Selector="Border.audiobar">
       <Setter Property="CornerRadius" Value="9"/>

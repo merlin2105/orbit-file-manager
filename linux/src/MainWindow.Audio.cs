@@ -13,6 +13,7 @@ public partial class MainWindow
 {
     DispatcherTimer audioTimer;
     string audioCoverPath;
+    FileItem playingItem;
 
     static string AudioTimeText(double sec)
     {
@@ -30,6 +31,15 @@ public partial class MainWindow
         audioTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         audioTimer.Tick += (_, _) => UpdateAudioBar();
         BottomBar.SizeChanged += (_, _) => FitAudioBar();
+    }
+
+    /// <summary>Marks the track that is playing: its tile shows the moving wave badge instead of the play button.</summary>
+    void SetPlayingItem(FileItem item)
+    {
+        if (ReferenceEquals(playingItem, item)) return;
+        if (playingItem != null) playingItem.IsPlaying = false;
+        playingItem = item;
+        if (playingItem != null) playingItem.IsPlaying = true;
     }
 
     /// <summary>Keeps the player next to the left pill; only the seek slider gets shorter on narrow windows.</summary>
@@ -73,9 +83,11 @@ public partial class MainWindow
             AudioBar.IsVisible = false;
             audioCoverPath = null;
             AudioCover.Source = null;
+            SetPlayingItem(null);
             audioTimer.Stop();
             return;
         }
+        SetPlayingItem(items.FirstOrDefault(i => i.FullPath == s.Path));
         if (!AudioBar.IsVisible) { AudioBar.IsVisible = true; Dispatcher.UIThread.Post(FitAudioBar, DispatcherPriority.Loaded); }
         if (!ReferenceEquals(audioCoverPath, s.Path) && audioCoverPath != s.Path)
         {

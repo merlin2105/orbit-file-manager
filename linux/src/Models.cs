@@ -91,6 +91,22 @@ public sealed class FileItem : ObservableObject
     public bool IsFile => !IsGroupHeader;
     /// <summary>Music file with possible cover art: gets the hover play button in the tile view.</summary>
     public bool IsAudio => !IsDir && !IsGroupHeader && IconService.CoverExts.Contains(Ext);
+
+    bool isPlaying;
+    /// <summary>This file is the track the mini player is on: the play button is replaced by the moving wave badge.</summary>
+    public bool IsPlaying
+    {
+        get => isPlaying;
+        set
+        {
+            if (isPlaying == value) return;
+            isPlaying = value;
+            OnChanged(nameof(IsPlaying));
+            OnChanged(nameof(ShowPlayButton));
+        }
+    }
+    /// <summary>The hover play button only shows when this audio file is not the one already playing.</summary>
+    public bool ShowPlayButton => IsAudio && !isPlaying;
     public string SizeText => IsDir || IsGroupHeader ? "" : Fmt.Size(Size);
     public string ModifiedText => Modified.Year < 1700 ? "" : Modified.ToString("g", CultureInfo.CurrentCulture);
 
