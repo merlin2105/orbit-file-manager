@@ -86,7 +86,7 @@ public static class Loc
         ["Cut isn't available for server files."] = "Ausschneiden ist für Serverdateien nicht verfügbar.",
         ["Cut isn't available for server files. Use Copy, then Delete."] = "Ausschneiden geht bei Serverdateien nicht. Erst kopieren, dann löschen.",
         ["Date"] = "Datum",
-        ["Date modified"] = "Änderungsdatum",
+        ["Date modified"] = "Geändert am",
         ["Delete"] = "Löschen",
         ["Delete failed:"] = "Löschen fehlgeschlagen:",
         ["Delete from server"] = "Vom Server löschen",
@@ -516,6 +516,7 @@ public static class Loc
         ["{0} of {1} used"] = "{0} von {1} belegt",
         ["Actions"] = "Aktionen",
         ["The action has no command."] = "Die Aktion hat keinen Befehl.",
+        ["Original location"] = "Ursprünglicher Ort",
     };
 }
 

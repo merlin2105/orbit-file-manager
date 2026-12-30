@@ -102,6 +102,16 @@ public partial class MainWindow
                             Log($"  droplink {lk.Count} -> {arg}");
                             break;
                         }
+                    case "detailcols":
+                        S.VisibleColumns = arg.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList();
+                        DetailsColumns.Instance.Load(S);
+                        BuildDetailsHeader();
+                        Log($"  detailcols visible='{string.Join(",", DetailsColumns.Instance.VisibleList())}' headers={DetailsHeader.Children.Count}");
+                        break;
+                    case "dcolinfo":
+                        if (view.FirstOrDefault(f => f.IsFile) is { } df)
+                            Log($"  dcolinfo '{df.Name}' perm='{df.Permissions}' owner='{df.Owner}'");
+                        break;
                     case "svclist":
                         {
                             var ps = Selected().Where(f => !f.IsRemote && !f.InArchive && !f.IsRecycled).Select(f => f.FullPath).ToList();

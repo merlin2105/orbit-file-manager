@@ -279,7 +279,8 @@ public partial class MainWindow : Window
         }
         if (!S.SidebarCollapsed && SidebarCol.ActualWidth >= 180) S.SidebarWidth = SidebarCol.ActualWidth;
         foreach (var t in SectionToggles) S.Sections[(string)t.Content] = t.IsChecked == true;
-        S.Columns = new[] { DetailsColumns.Instance.NameWidth, DetailsColumns.Instance.DateWidth, DetailsColumns.Instance.TypeWidth, DetailsColumns.Instance.SizeWidth };
+        S.Columns = DetailsColumns.Instance.Widths;
+        S.VisibleColumns = DetailsColumns.Instance.VisibleList();
     }
 
     void SaveSoon() { saveTimer.Stop(); saveTimer.Start(); }

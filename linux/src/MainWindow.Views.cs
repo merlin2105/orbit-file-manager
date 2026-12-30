@@ -19,11 +19,50 @@ namespace Orbit;
 public sealed class DetailsColumns : ObservableObject
 {
     public static DetailsColumns Instance { get; } = new();
-    double name = 400, date = 170, type = 170, size = 100;
+    double name = 400, date = 170, type = 170, size = 100, perm = 120, owner = 100;
+    bool showDate = true, showType = true, showSize = true, showPerm, showOwner;
+
     public double NameWidth { get => name; set { name = Math.Max(120, value); OnChanged(); } }
     public double DateWidth { get => date; set { date = Math.Max(60, value); OnChanged(); } }
     public double TypeWidth { get => type; set { type = Math.Max(60, value); OnChanged(); } }
     public double SizeWidth { get => size; set { size = Math.Max(60, value); OnChanged(); } }
+    public double PermWidth { get => perm; set { perm = Math.Max(70, value); OnChanged(); } }
+    public double OwnerWidth { get => owner; set { owner = Math.Max(70, value); OnChanged(); } }
+
+    public bool ShowDate { get => showDate; set { if (showDate == value) return; showDate = value; OnChanged(); } }
+    public bool ShowType { get => showType; set { if (showType == value) return; showType = value; OnChanged(); } }
+    public bool ShowSize { get => showSize; set { if (showSize == value) return; showSize = value; OnChanged(); } }
+    public bool ShowPerm { get => showPerm; set { if (showPerm == value) return; showPerm = value; OnChanged(); } }
+    public bool ShowOwner { get => showOwner; set { if (showOwner == value) return; showOwner = value; OnChanged(); } }
+
+    /// <summary>Takes widths and visible columns from the settings file (call once at startup).</summary>
+    public void Load(AppSettings s)
+    {
+        if (s.Columns is { Length: 6 } w)
+        {
+            NameWidth = w[0]; DateWidth = w[1]; TypeWidth = w[2]; SizeWidth = w[3]; PermWidth = w[4]; OwnerWidth = w[5];
+        }
+        var set = new HashSet<string>(s.VisibleColumns ?? new List<string>(), StringComparer.Ordinal);
+        showDate = set.Contains("date");
+        showType = set.Contains("type");
+        showSize = set.Contains("size");
+        showPerm = set.Contains("perm");
+        showOwner = set.Contains("owner");
+        OnChanged(string.Empty);
+    }
+
+    public double[] Widths => new[] { name, date, type, size, perm, owner };
+
+    public List<string> VisibleList()
+    {
+        var l = new List<string>();
+        if (showDate) l.Add("date");
+        if (showType) l.Add("type");
+        if (showSize) l.Add("size");
+        if (showPerm) l.Add("perm");
+        if (showOwner) l.Add("owner");
+        return l;
+    }
 }
 
 /// <summary>Four layouts over the same folder: Grid, Details, Miller Columns and Tree.</summary>
@@ -113,45 +152,75 @@ public partial class MainWindow
     // =====================================================================
     // Details header (click to sort, drag the edges to resize)
     // =====================================================================
+    bool detailsColsLoaded;
+    ContextMenu detailsColumnsMenu;
+
     void BuildDetailsHeader()
     {
         if (DetailsHeader == null) return;
         var cols = DetailsColumns.Instance;
-        if (S.Columns is { Length: 4 } c && DetailsHeader.Children.Count == 0)
-        {
-            cols.NameWidth = c[0]; cols.DateWidth = c[1]; cols.TypeWidth = c[2]; cols.SizeWidth = c[3];
-        }
+        if (!detailsColsLoaded) { detailsColsLoaded = true; cols.Load(S); }
         DetailsHeader.Children.Clear();
         bool bin = RecycleBin.Is(current?.Path);
-        foreach (var (key, text, prop) in new[] { ("name", Loc.T("Name"), nameof(DetailsColumns.NameWidth)), ("date", bin ? Loc.T("Date deleted") : Loc.T("Date modified"), nameof(DetailsColumns.DateWidth)),
-                                                   ("type", bin ? "Original location" : Loc.T("Type"), nameof(DetailsColumns.TypeWidth)), ("size", Loc.T("Size"), nameof(DetailsColumns.SizeWidth)) })
+        var defs = new List<(string key, string text, string prop, bool sortable)>
         {
+            ("name", Loc.T("Name"), nameof(DetailsColumns.NameWidth), true),
+            ("date", bin ? Loc.T("Date deleted") : Loc.T("Date modified"), nameof(DetailsColumns.DateWidth), true),
+            ("type", bin ? "Original location" : Loc.T("Type"), nameof(DetailsColumns.TypeWidth), true),
+            ("size", Loc.T("Size"), nameof(DetailsColumns.SizeWidth), true),
+            ("perm", Loc.T("Permissions"), nameof(DetailsColumns.PermWidth), false),
+            ("owner", Loc.T("Owner"), nameof(DetailsColumns.OwnerWidth), false),
+        };
+        bool Visible(string key) => key switch
+        {
+            "date" => cols.ShowDate, "type" => cols.ShowType, "size" => cols.ShowSize,
+            "perm" => cols.ShowPerm, "owner" => cols.ShowOwner, _ => true
+        };
+        var shown = defs.Where(d => Visible(d.key)).ToList();
+
+        // column chooser: ⋯ button at the end of the header (and right-click anywhere on the header)
+        var chooser = new ContextMenu();
+        foreach (var (key, label) in new[] { ("date", Loc.T("Date modified")), ("type", Loc.T("Type")), ("size", Loc.T("Size")), ("perm", Loc.T("Permissions")), ("owner", Loc.T("Owner")) })
+        {
+            var k = key;
+            var mi = new OrbitMenuItem(label, null) { IsTicked = Visible(key) };
+            mi.Click += (_, e) => { e.Handled = true; ToggleDetailsColumn(k); };
+            chooser.Items.Add(mi);
+        }
+        detailsColumnsMenu = chooser;
+
+        for (int i = 0; i < shown.Count; i++)
+        {
+            var (key, text, prop, sortable) = shown[i];
             var k = key;
             var label = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             label.Children.Add(new TextBlock { Text = text, FontSize = 12.5 });
-            if (S.SortBy == key)
+            if (sortable && S.SortBy == k)
             {
-                var arrow = new TextBlock { Text = S.SortDesc ? "" : "", Classes = { "icon" }, FontSize = 9, Margin = new Thickness(6, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                var arrow = new TextBlock { Text = S.SortDesc ? "\ue70d" : "\ue70e", Classes = { "icon" }, FontSize = 9, Margin = new Thickness(6, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
                 arrow.Bind(TextBlock.ForegroundProperty, arrow.GetResourceObservable("AccentBrush"));
                 label.Children.Add(arrow);
             }
             var cell = new Border
             {
                 Padding = new Thickness(10, 0), BorderThickness = new Thickness(0, 0, 0, 1), Background = Brushes.Transparent, Child = label,
-                Cursor = new Cursor(StandardCursorType.Hand)
+                Cursor = new Cursor(sortable ? StandardCursorType.Hand : StandardCursorType.Arrow)
             };
             cell.Bind(Border.BorderBrushProperty, cell.GetResourceObservable("LineBrush"));
             cell.Bind(TextBlock.ForegroundProperty, cell.GetResourceObservable("MutedBrush"));
             cell.Bind(WidthProperty, new Avalonia.Data.Binding(prop) { Source = cols });
             cell.PointerEntered += (_, _) => { cell.Bind(Border.BackgroundProperty, cell.GetResourceObservable("HoverBg")); cell.Bind(TextBlock.ForegroundProperty, cell.GetResourceObservable("TextBrush")); };
             cell.PointerExited += (_, _) => { cell.Background = Brushes.Transparent; cell.Bind(TextBlock.ForegroundProperty, cell.GetResourceObservable("MutedBrush")); };
-            cell.PointerReleased += (_, e) =>
+            if (sortable)
             {
-                if (e.InitialPressMouseButton != MouseButton.Left || resizingColumn) return;
-                if (S.SortBy == k) S.SortDesc = !S.SortDesc;
-                else { S.SortBy = k; S.SortDesc = k is "date" or "size"; }
-                ApplySort();
-            };
+                cell.PointerReleased += (_, e) =>
+                {
+                    if (e.InitialPressMouseButton != MouseButton.Left || resizingColumn) return;
+                    if (S.SortBy == k) S.SortDesc = !S.SortDesc;
+                    else { S.SortBy = k; S.SortDesc = k is "date" or "size"; }
+                    ApplySort();
+                };
+            }
             // resize grip on the right edge
             var grip = new Border { Width = 8, Margin = new Thickness(0, 0, -4, 0), HorizontalAlignment = HorizontalAlignment.Right, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeWestEast) };
             var line = new Border { Width = 1, Margin = new Thickness(0, 9) };
@@ -168,10 +237,41 @@ public partial class MainWindow
             grip.PointerReleased += (_, e) => { e.Pointer.Capture(null); Dispatcher.UIThread.Post(() => resizingColumn = false); SaveSoon(); e.Handled = true; };
             var host = new Panel();
             host.Children.Add(cell);
-            if (key != "size") host.Children.Add(grip);
-            if (key == "name") cell.Margin = new Thickness(0);
+            if (i < shown.Count - 1) host.Children.Add(grip);
             DetailsHeader.Children.Add(host);
         }
+
+        DetailsHeader.ContextRequested -= DetailsHeader_Context;
+        DetailsHeader.ContextRequested += DetailsHeader_Context;
+    }
+
+    void DetailsColumnsBtn_Click(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (detailsColumnsMenu != null) OpenMenu(detailsColumnsMenu, DetailsColumnsBtn, true);
+    }
+
+    void DetailsHeader_Context(object sender, ContextRequestedEventArgs e)
+    {
+        e.Handled = true;
+        if (detailsColumnsMenu != null) OpenMenu(detailsColumnsMenu, DetailsHeader, true);
+    }
+
+    /// <summary>Shows or hides one details column (date, type, size, perm, owner) and remembers it.</summary>
+    void ToggleDetailsColumn(string key)
+    {
+        var cols = DetailsColumns.Instance;
+        switch (key)
+        {
+            case "date": cols.ShowDate = !cols.ShowDate; break;
+            case "type": cols.ShowType = !cols.ShowType; break;
+            case "size": cols.ShowSize = !cols.ShowSize; break;
+            case "perm": cols.ShowPerm = !cols.ShowPerm; break;
+            case "owner": cols.ShowOwner = !cols.ShowOwner; break;
+            default: return;
+        }
+        S.VisibleColumns = cols.VisibleList();
+        BuildDetailsHeader();
+        SaveSoon();
     }
 
     bool resizingColumn;

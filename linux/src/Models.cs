@@ -55,6 +55,33 @@ public sealed class FileItem : ObservableObject
     public FileAttributes Attributes { get; private set; }
     public string Ext { get; private set; } = "";
     public string TypeName { get; private set; } = "";
+
+    // ---- optional detail columns: computed on first access, so nothing is stat-ed unless the column is shown ----
+    string permissions, owner;
+    /// <summary>Unix mode as text ("drwxr-xr-x"); empty for remote/trash entries.</summary>
+    public string Permissions
+    {
+        get
+        {
+            if (permissions != null) return permissions;
+            if (IsRecycled || IsRemote || InArchive || IsGroupHeader) return permissions = "";
+            try { permissions = Posix.FormatMode(File.GetUnixFileMode(FullPath), IsDir, IsLink); }
+            catch { permissions = ""; }
+            return permissions;
+        }
+    }
+    /// <summary>Owning user name (from the uid in the stat call); empty when unknown.</summary>
+    public string Owner
+    {
+        get
+        {
+            if (owner != null) return owner;
+            if (IsRecycled || IsRemote || InArchive || IsGroupHeader) return owner = "";
+            try { owner = Posix.Stat(FullPath, out var uid) ? Posix.UserName(uid) : ""; }
+            catch { owner = ""; }
+            return owner;
+        }
+    }
     /// <summary>A symbolic link (shown with the type "Link to …").</summary>
     public bool IsLink { get; private set; }
 
@@ -252,6 +279,8 @@ public sealed class FileItem : ObservableObject
     {
         FullPath = newPath;
         Name = newName;
+        permissions = null;
+        owner = null;
         if (!IsDir)
         {
             Ext = Path.GetExtension(newName).ToLowerInvariant();

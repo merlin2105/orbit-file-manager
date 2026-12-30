@@ -311,7 +311,13 @@
 
             <!-- Details -->
             <Grid x:Name="DetailsHost" IsVisible="False" RowDefinitions="Auto,*">
-              <StackPanel x:Name="DetailsHeader" Orientation="Horizontal" Margin="8,0,8,2" Height="34"/>
+              <Grid ColumnDefinitions="*,Auto" Margin="8,0,8,2" Height="34">
+                <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" HorizontalAlignment="Left" VerticalAlignment="Center">
+                  <StackPanel x:Name="DetailsHeader" Orientation="Horizontal" Height="34"/>
+                </ScrollViewer>
+                <Button x:Name="DetailsColumnsBtn" Grid.Column="1" Classes="icon" Content="&#xE712;" FontSize="12" VerticalAlignment="Center" Focusable="False"
+                        Click="DetailsColumnsBtn_Click" ToolTip.Tip="{local:Tr 'Columns'}"/>
+              </Grid>
               <ListBox x:Name="DetailsList" Grid.Row="1" Classes="flat details hoverBorder" Padding="8,0" SelectionMode="Multiple" IsTextSearchEnabled="True"
                        ScrollViewer.HorizontalScrollBarVisibility="Auto">
                 <ListBox.ItemTemplate>
@@ -326,9 +332,16 @@
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                           </ItemsControl>
                         </Grid>
-                        <TextBlock Width="{Binding DateWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding ModifiedText}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                        <TextBlock Width="{Binding TypeWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding TypeName}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                        <TextBlock Width="{Binding SizeWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding SizeText}" Foreground="{DynamicResource MutedBrush}" TextAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Width="{Binding DateWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding ModifiedText}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowDate, Source={x:Static local:DetailsColumns.Instance}}"/>
+                        <TextBlock Width="{Binding TypeWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding TypeName}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowType, Source={x:Static local:DetailsColumns.Instance}}"/>
+                        <TextBlock Width="{Binding SizeWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding SizeText}" Foreground="{DynamicResource MutedBrush}" TextAlignment="Right" VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowSize, Source={x:Static local:DetailsColumns.Instance}}"/>
+                        <TextBlock Width="{Binding PermWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding Permissions}" FontFamily="{StaticResource MonoFont}" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowPerm, Source={x:Static local:DetailsColumns.Instance}}"/>
+                        <TextBlock Width="{Binding OwnerWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" Text="{Binding Owner}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   IsVisible="{Binding ShowOwner, Source={x:Static local:DetailsColumns.Instance}}"/>
                       </StackPanel>
                       <TextBlock IsVisible="{Binding IsGroupHeader}" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0" Foreground="{DynamicResource SectionBrush}"/>
                     </Panel>

@@ -75,7 +75,10 @@ public sealed class AppSettings
     /// <summary>SSH host keys the user has accepted: "[host]:port" → "type SHA256:fingerprint".</summary>
     public Dictionary<string, string> KnownHosts { get; set; } = new();
     /// <summary>Details view column widths: name, date, type, size.</summary>
+    /// <summary>Widths of the details columns: name, date, type, size, permissions, owner.</summary>
     public double[] Columns { get; set; }
+    /// <summary>Visible details columns besides the always-shown Name: date, type, size, perm, owner.</summary>
+    public List<string> VisibleColumns { get; set; } = new() { "date", "type", "size" };
 
     public static void Load()
     {
@@ -158,7 +161,12 @@ public sealed class AppSettings
         if (double.IsNaN(SidebarFontSize) || SidebarFontSize < 9 || SidebarFontSize > 22) SidebarFontSize = 13.5;
         if (double.IsNaN(SidebarRowHeight) || SidebarRowHeight < 22 || SidebarRowHeight > 64) SidebarRowHeight = 34;
         if (double.IsNaN(IconZoom) || IconZoom < 0.6 || IconZoom > 2) IconZoom = 1.0;
-        if (Columns == null || Columns.Length != 4) Columns = new double[] { 400, 170, 170, 100 };
+        if (Columns == null || Columns.Length != 6)
+            Columns = Columns is { Length: 4 } c4
+                ? new double[] { c4[0], c4[1], c4[2], c4[3], 120, 100 }
+                : new double[] { 400, 170, 170, 100, 120, 100 };
+        VisibleColumns ??= new() { "date", "type", "size" };
+        VisibleColumns = VisibleColumns.Where(k => k is "date" or "type" or "size" or "perm" or "owner").Distinct().ToList();
     }
 
     public void Save()
