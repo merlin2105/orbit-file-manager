@@ -9,6 +9,8 @@ Tabs, four views, instant search, previews, archives, split panes, network drive
 
 > **Dieser Fork** (`merlin2105/orbit-file-manager`) basiert auf Orbit **1.0.11** und erweitert die **Linux-Version** um eine deutsche Oberfläche, Dolphin-Komfort, Zoom in allen Ansichten, Undo, Finder-artiges Drag & Drop und mehr. Die Windows-App bleibt unverändert. → [Was dieser Fork zusätzlich eingebaut hat](#was-dieser-fork-zusätzlich-eingebaut-hat-linux)
 
+> **This fork** (`merlin2105/orbit-file-manager`) is based on Orbit **1.0.11** and extends the **Linux version** with a German UI, Dolphin-style conveniences, zoom in every view, undo, Finder-style drag & drop and more. The Windows app is unchanged. → [What this fork adds](#what-this-fork-adds-linux) · [Deutsch](#was-dieser-fork-zusätzlich-eingebaut-hat-linux)
+
 ![Orbit](docs/screenshots/main-grid.png)
 
 ---
@@ -58,9 +60,54 @@ Alle Änderungen betreffen die Linux-Version (`linux/`); die Windows-Version ist
 - Läuft **nativ auf Wayland** (Avalonia.Wayland) mit automatischem X11-Fallback — dadurch korrekte Drag-&-Drop-Cursor unter KWin (XWayland zeigt dort systembedingt das 🚫-Symbol). `ORBIT_USE_X11=1` erzwingt den XWayland-Backend wieder
 - Baut mit .NET 10 / Avalonia 12.2 wie das Original: `dotnet publish linux/Orbit.Linux.csproj -c Release -r linux-x64 --self-contained true`
 
+---
+
+## What this fork adds (Linux)
+
+Based on the original [danny19862025/orbit-file-manager](https://github.com/danny19862025/orbit-file-manager), version **1.0.11**.
+All changes are in the Linux version (`linux/`); the Windows app is untouched. Licence: see [LICENSE](LICENSE) — credits to the original author.
+
+### Language & interface
+- **German UI** through a single translation layer (`Loc.T` + `de.json`, ~500 strings), switchable live in Settings
+- **Dolphin-style sorting & grouping**: folders first, A–Z / Z–A, grouping by name/size/date/type/tags, "hidden items last"
+- **F2 / click-to-rename** for the selected item, **Delete key** moves to the recycle bin
+- **New Orbit icon** and a custom icon pack (`~/.local/share/icons/merlin_new/`)
+- **Adjustable sidebar**: font size, row height, show/hide sections, custom sections, drag-to-reorder
+- **Favourite pills** at the top: the last 5 places as quick pills
+- **Thin separator** above the status bar and a **compact zoom knob** in the status pill
+
+### Views & zoom
+- **Zoom in every view**: grid, details, tree and columns scale icons, text and spacing
+- **Bottom-right slider** (always visible) **and Ctrl + mouse wheel** everywhere
+- **Columns view (Miller columns)**: custom column widths, preview column, horizontal panning with Shift+wheel and a **slim pan bar** at the bottom
+- **Info/preview panel** on the right (F11) with a toolbar toggle: large image, metadata, recursive folder size
+- **Configurable details columns**: toggle date/type/size/permissions/owner, widths are remembered
+- **No visible scroll bars** (deliberate) — wheel, Shift+wheel and the pan bar do the scrolling
+
+### Search
+- **"Search from here"**: recursive name search below the current folder, also on pCloud/FUSE mounts where the index doesn't reach — alongside the "Everywhere" index search
+- Results with a **40 px thumbnail**, a **folder icon** per row and a "Show in folder" button
+- Enter in the search box runs the local search; matches are highlighted
+
+### File actions
+- **Undo (Ctrl+Z)** for move, rename, batch rename and move-to-trash — last 10 actions, also across drives (copies back when a rename cannot cross)
+- **Batch rename dialog** (pattern, counter, preview)
+- **Selection total in the status bar**: "N marked · total size" including recursive folder sizes (on by default, can be turned off)
+- **KDE service menus** from `~/.local/share/kio/servicemenus` and `/usr/share/kio/servicemenus` in the context menu
+- **Drive capacity**: bar/share in the sidebar, used/free tooltip, warning colours
+
+### Drag & drop like Finder
+- **Spring-loading**: resting the pointer on a folder (configurable, default **2 s** in Settings › General › *Open a folder while hovering*) opens it in the main view — in the file list, in the **sidebar** (with row highlight) and over **tabs**
+- **Drop chooser popup**: a plain drop into a folder asks **"Copy here / Move here / Create link here / Cancel"** at the pointer. Ctrl/Shift still decide directly (copy / move / link)
+- Drops on **tabs** and **breadcrumbs** work the same way; "create link" is available everywhere
+
+### Technical (Linux)
+- Runs **natively on Wayland** (Avalonia.Wayland) with automatic X11 fallback — this gives correct drag-and-drop cursors under KWin (XWayland always shows the system no-drop glyph there). `ORBIT_USE_X11=1` forces the XWayland backend again
+- Builds with .NET 10 / Avalonia 12.2 like the original: `dotnet publish linux/Orbit.Linux.csproj -c Release -r linux-x64 --self-contained true`
+
 ## Contents
 
-- [**Fork: Was wir zusätzlich eingebaut haben**](#was-dieser-fork-zusätzlich-eingebaut-hat-linux)
+- [**Fork: Was wir zusätzlich eingebaut haben**](#was-dieser-fork-zusätzlich-eingebaut-hat-linux) · [**Fork: What this fork adds**](#what-this-fork-adds-linux)
 - [Install](#install) — [Windows](#windows--step-by-step) · [Linux](#linux) · [Update](#update) · [Uninstall](#uninstall) · [Installation problems](#installation-problems)
 - [The main window](#the-main-window) — sidebar, tabs, path bar, command bar, status bar
 - [Views](#views) — Grid, Details, Columns, Tree
