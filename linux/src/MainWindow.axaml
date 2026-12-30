@@ -495,11 +495,11 @@
 
             <Border Classes="pill" HorizontalAlignment="Right">
               <StackPanel Orientation="Horizontal">
-                <StackPanel x:Name="ZoomBox" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,2,0">
-                  <TextBlock Text="{local:Tr 'Zoom'}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" FontSize="12"/>
-                  <Slider x:Name="ZoomSlider" Width="92" Margin="6,0,2,0" Minimum="0.6" Maximum="2" SmallChange="0.05" LargeChange="0.1"
-                          Value="1" VerticalAlignment="Center" IsSnapToTickEnabled="False"
-                          ToolTip.Tip="{local:Tr 'Tile size (Ctrl + mouse wheel)'}"/>
+                <StackPanel x:Name="ZoomBox" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,2,0">
+                  <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                             ToolTip.Tip="{local:Tr 'Tile size (Ctrl + mouse wheel)'}"/>
+                  <local:MiniSlider x:Name="ZoomSlider" Width="86" Margin="4,0,2,0" Minimum="0.6" Maximum="2" Value="1" VerticalAlignment="Center"
+                                    ToolTip.Tip="{local:Tr 'Tile size (Ctrl + mouse wheel)'}"/>
                 </StackPanel>
                 <TextBlock x:Name="SelText" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="10,0,6,0" IsVisible="False"/>
                 <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="10,0,6,0" ToolTip.Tip="{local:Tr 'Folders'}"/>

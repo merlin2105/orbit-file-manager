@@ -108,7 +108,7 @@ public partial class MainWindow
         CmdCut.IsEnabled = n > 0 && !anyRemote;
         CmdCopy.IsEnabled = n > 0;
         CmdPaste.IsEnabled = !tag && clipboardHasFiles;
-        CmdRename.IsEnabled = n == 1;
+        CmdRename.IsEnabled = n >= 1;
         CmdShare.IsEnabled = n > 0 && !anyRemote;
         CmdDelete.IsEnabled = n > 0;
         CmdProps.IsEnabled = !tag || n > 0;

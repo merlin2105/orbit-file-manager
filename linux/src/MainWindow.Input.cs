@@ -787,7 +787,18 @@ public partial class MainWindow
     {
         var sel = Selected();
         if (sel.Count == 1) BeginRename(sel[0]);
+        else if (sel.Count > 1) ShowBatchRename(sel);
     }
+
+    /// <summary>Dolphin-style "Rename…" dialog for several items; only local items take part.</summary>
+    internal void ShowBatchRename(List<FileItem> sel)
+    {
+        var usable = sel.Where(f => !f.IsGroupHeader && !f.InArchive && !f.IsRemote && !f.IsRecycled && !IsTag(f.FullPath)).ToList();
+        if (usable.Count == 0) { Toast(Loc.T("Server files can't be batch renamed yet.")); return; }
+        new BatchRenameDialog(this, usable).ShowDialog(this);
+    }
+
+    internal void RefreshAfterBatchRename() => LoadCurrent();
 
     void BeginRename(FileItem f)
     {
@@ -1087,7 +1098,7 @@ public partial class MainWindow
                 menu.Items.Add(MI(Loc.T("Paste into folder"), "", () => Paste(first.FullPath), null, canPaste));
             menu.Items.Add(MI(Loc.T("Copy path"), "", () => CopyPaths(sel.Select(f => f.FullPath)), "Ctrl+Shift+C"));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MI(Loc.T("Rename"), "", () => BeginRename(first), "F2", sel.Count == 1));
+            menu.Items.Add(MI(sel.Count > 1 ? Loc.T("Rename…") : Loc.T("Rename"), "", () => { if (sel.Count == 1) BeginRename(first); else ShowBatchRename(sel); }, "F2", true));
             menu.Items.Add(MI(Loc.T("Delete"), "", () => DeleteSelected(false), "Del"));
             menu.Items.Add(new Separator());
 

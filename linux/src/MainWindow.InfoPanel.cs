@@ -31,10 +31,7 @@ public partial class MainWindow
         zoomSync = true;
         ZoomSlider.Value = tileZoom;
         zoomSync = false;
-        ZoomSlider.PropertyChanged += (_, e) =>
-        {
-            if (e.Property?.Name == "Value" && !zoomSync) SetTileZoom(ZoomSlider.Value, true);
-        };
+        ZoomSlider.ValueChanged += z => { if (!zoomSync) SetTileZoom(z, true); };
         ApplyTileZoom();
         // the wrap panel is created with the template — re-apply when it shows up
         GridList.LayoutUpdated += (_, _) =>
