@@ -44,6 +44,7 @@ public partial class MainWindow
 
         new("newFolder", Loc.T("Files"), "New folder", "Ctrl+Shift+N", KeyScope.Anywhere),
         new("rename", Loc.T("Files"), Loc.T("Rename"), "F2", KeyScope.InFileList),
+        new("undo", Loc.T("Files"), Loc.T("Undo"), "Ctrl+Z", KeyScope.NotTyping),
         new("copy", Loc.T("Files"), Loc.T("Copy"), "Ctrl+C", KeyScope.InFileList),
         new("cut", Loc.T("Files"), Loc.T("Cut"), "Ctrl+X", KeyScope.InFileList),
         new("paste", Loc.T("Files"), Loc.T("Paste"), "Ctrl+V", KeyScope.NotTyping),
@@ -67,6 +68,7 @@ public partial class MainWindow
         ["find"] = OpenFind,
         ["settings"] = () => OpenSettings(null),
         ["preview"] = TogglePreview,
+        ["undo"] = UndoLastAction,
         ["info"] = ToggleInfoPanel,
         ["properties"] = ShowProperties,
         ["newTab"] = () => AddTab(IsTag(current?.Path) ? Home : current?.Path ?? Home, true),

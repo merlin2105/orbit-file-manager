@@ -245,6 +245,7 @@ public sealed class BatchRenameDialog : OrbitWindow
         int ok = 0, failed = 0;
         string firstError = null;
         var taken = new HashSet<string>(StringComparer.Ordinal);
+        var donePairs = new List<(string from, string to)>();
         foreach (var (f, oldName, newName) in plan)
         {
             if (newName == oldName) continue;
@@ -264,6 +265,7 @@ public sealed class BatchRenameDialog : OrbitWindow
                     if (!string.Equals(a, b, StringComparison.Ordinal)) { failed++; continue; }
                 }
                 File.Move(f.FullPath, dest);
+                donePairs.Add((f.FullPath, dest));
                 taken.Add(dest);
                 ok++;
             }
@@ -274,6 +276,8 @@ public sealed class BatchRenameDialog : OrbitWindow
             }
         }
         Close();
+        if (donePairs.Count > 0)
+            UndoStack.Push(Loc.T("Rename multiple items"), () => UndoStack.MoveBackAll(donePairs));
         if (ok > 0) main.RefreshAfterBatchRename();
         string msg = string.Format(Loc.T("{0} renamed"), ok.ToString("N0"));
         if (failed > 0) msg += "  ·  " + Loc.T("Couldn't rename some items:") + " " + (firstError ?? failed.ToString());

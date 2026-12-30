@@ -506,6 +506,13 @@ public static class Loc
         ["invalid name"] = "ungültiger Name",
         ["name in use"] = "Name bereits belegt",
         ["… and {0} more"] = "… und {0} weitere",
+        ["Undo"] = "Rückgängig",
+        ["Nothing to undo"] = "Nichts zum Rückgängigmachen",
+        ["Undone: {0}"] = "Rückgängig gemacht: {0}",
+        ["Couldn't undo “{0}”: {1}"] = "„{0}“ konnte nicht rückgängig gemacht werden: {1}",
+        ["“{0}” already exists"] = "„{0}“ existiert bereits",
+        ["Move"] = "Verschieben",
+        ["Nothing found in the Trash to restore."] = "Im Papierkorb wurde nichts zum Wiederherstellen gefunden.",
     };
 }
 

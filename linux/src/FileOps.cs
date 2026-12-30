@@ -72,11 +72,16 @@ public static class FileOps
         _ = Task.Run(async () =>
         {
             var failed = new List<(string path, string error)>();
+            var trashed = new List<(string orig, string data, string info)>();
             foreach (var p in list)
             {
                 try
                 {
-                    if (recycle) RecycleBin.Trash(p);
+                    if (recycle)
+                    {
+                        var t = RecycleBin.Trash(p);
+                        trashed.Add((p, t.Data, t.Info));
+                    }
                     else DeletePermanently(p);
                 }
                 catch (Exception ex)
@@ -97,6 +102,26 @@ public static class FileOps
                     foreach (var (p, _) in failed)
                         try { DeletePermanently(p); } catch (Exception ex) { still.Add((p, ex.Message)); }
                 failed = nuke ? still : new List<(string, string)>();
+            }
+            if (recycle && trashed.Count > 0)
+            {
+                // the trash locations are remembered here, so undo never has to scan the trash bins
+                // (a scan walks every mount — pCloud/FUSE would block the UI)
+                var entries = trashed.ToList();
+                UndoStack.Push(Loc.T("Trash"), () =>
+                {
+                    var pick = new List<FileItem>();
+                    foreach (var (orig, data, info) in entries)
+                    {
+                        bool isDir;
+                        try { isDir = Directory.Exists(data); } catch { isDir = false; }
+                        long size = 0;
+                        if (!isDir) { try { size = new FileInfo(data).Length; } catch { } }
+                        pick.Add(FileItem.Recycled(data, info, orig, DateTime.Now, size, isDir));
+                    }
+                    var (restored, errors) = RecycleBin.Restore(pick);
+                    return errors.Count > 0 ? errors[0] : null;
+                });
             }
             if (failed.Count > 0)
                 Failed?.Invoke(failed.Count == 1 ? $"Couldn't delete “{Path.GetFileName(failed[0].path)}”: {failed[0].error}" : $"Couldn't delete {failed.Count} items: {failed[0].error}");
@@ -157,6 +182,7 @@ public static class FileOps
 
         _ = Task.Run(() =>
         {
+            var movedPairs = new List<(string from, string to)>();
             try
             {
                 // sizes first, so the bar means something
@@ -171,6 +197,7 @@ public static class FileOps
                     {
                         job.Current = name;
                         if (Directory.Exists(s) && new DirectoryInfo(s).LinkTarget == null) Directory.Move(s, target); else File.Move(s, target);
+                        movedPairs.Add((s, target));
                         job.DoneBytes += SizeOf(s, target);
                         continue;
                     }
@@ -179,6 +206,14 @@ public static class FileOps
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { job.Errors.Add(ex.Message); }
+            finally
+            {
+                if (move && movedPairs.Count > 0)
+                {
+                    var pairs = movedPairs;
+                    UndoStack.Push(Loc.T("Move"), () => UndoStack.MoveBackAll(pairs));
+                }
+            }
             Dispatcher.UIThread.Post(() =>
             {
                 showTimer.Stop();

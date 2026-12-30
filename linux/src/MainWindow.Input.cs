@@ -878,6 +878,7 @@ public partial class MainWindow
             return;
         }
 
+        UndoStack.Push(Loc.T("Rename"), () => UndoStack.MoveBack(dest, src));
         index.Remove(src);
         f.Rebase(newName, dest);
         index[dest] = f;

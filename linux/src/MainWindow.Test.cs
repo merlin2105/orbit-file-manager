@@ -102,6 +102,14 @@ public partial class MainWindow
                             Log($"  droplink {lk.Count} -> {arg}");
                             break;
                         }
+                    case "undo":
+                        UndoLastAction();
+                        Log($"  undo -> toast='{ToastText.Text}' left={UndoStack.Count}");
+                        break;
+                    case "moveto":
+                        FileOps.Move(Selected().Select(x => x.FullPath), arg, this);
+                        Log($"  moveto {ActiveList.SelectedItems.Count} -> {arg}");
+                        break;
                     case "status":
                         Log($"  status='{(SelText.IsVisible ? SelText.Text : "(hidden)")}' info='{InfoName.Text}' rows={InfoRows.Children.Count} hint='{InfoHint.Text}' panel={InfoPanel.IsVisible}");
                         break;

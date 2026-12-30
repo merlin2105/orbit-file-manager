@@ -160,7 +160,7 @@ public static class RecycleBin
     // Moving items to the Trash
     // ------------------------------------------------------------------
     /// <summary>Moves one file or folder to the right trash for its drive. Throws when that isn't possible.</summary>
-    public static void Trash(string path)
+    public static (string Data, string Info) Trash(string path)
     {
         path = System.IO.Path.GetFullPath(path).TrimEnd('/');
         var mount = MountOf(path);
@@ -205,7 +205,7 @@ public static class RecycleBin
                 File.Delete(info);
                 throw;
             }
-            return;
+            return (target, info);
         }
     }
 
