@@ -157,6 +157,10 @@ public partial class MainWindow
                         AudioPlayer.Next();
                         Log("  anext");
                         break;
+                    case "aprev":
+                        AudioPlayer.Previous();
+                        Log("  aprev");
+                        break;
                     case "aseek":
                         AudioPlayer.SeekFraction(double.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var frac) ? frac : 0.5);
                         Log($"  aseek {arg}");

@@ -533,6 +533,7 @@ public static class Loc
         ["Next track"] = "Nächstes Lied",
         ["Couldn't start playback"] = "Wiedergabe konnte nicht gestartet werden",
         ["Install mpv to play audio here"] = "Bitte mpv installieren, um Audio in Orbit abzuspielen",
+        ["Previous track"] = "Vorheriges Lied",
     };
 }
 

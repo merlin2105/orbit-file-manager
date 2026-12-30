@@ -25,6 +25,7 @@ public partial class MainWindow
     {
         AudioPlayPause.Click += (_, _) => AudioPlayer.TogglePause();
         AudioNext.Click += (_, _) => AudioPlayer.Next();
+        AudioPrev.Click += (_, _) => AudioPlayer.Previous();
         AudioSeek.ValueChanged += v => AudioPlayer.SeekFraction(v);
         audioTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         audioTimer.Tick += (_, _) => UpdateAudioBar();
@@ -63,7 +64,6 @@ public partial class MainWindow
         if (!ReferenceEquals(audioCoverPath, s.Path) && audioCoverPath != s.Path)
         {
             audioCoverPath = s.Path;
-            AudioTitle.Text = Path.GetFileNameWithoutExtension(s.Path);
             AudioCover.Source = null;
             var wanted = s.Path;
             Task.Run(() =>
