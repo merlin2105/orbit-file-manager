@@ -529,14 +529,14 @@ public partial class MainWindow
 
         if (sel.Count == 0)
         {
-            panel.Children.Add(Muted("Select something to see it here.\n→ opens a folder, ← goes up."));
+            panel.Children.Add(Muted(Loc.T("Select something to see it here.") + "\n" + Loc.T("→ opens a folder, ← goes up.")));
             return;
         }
         if (sel.Count > 1)
         {
             long size = sel.Where(f => !f.IsDir).Sum(f => Math.Max(0, f.Size));
-            panel.Children.Add(new TextBlock { Text = $"{sel.Count:N0} items selected", FontSize = 16, FontWeight = FontWeight.SemiBold });
-            panel.Children.Add(Muted($"{sel.Count(f => f.IsDir)} folders, {sel.Count(f => !f.IsDir)} files" + (size > 0 ? $" · {Fmt.Size(size)}" : "")));
+            panel.Children.Add(new TextBlock { Text = string.Format(Loc.T("{0} items selected"), sel.Count.ToString("N0")), FontSize = 16, FontWeight = FontWeight.SemiBold });
+            panel.Children.Add(Muted(string.Format(Loc.T("{0} folders, {1} files"), sel.Count(f => f.IsDir), sel.Count(f => !f.IsDir)) + (size > 0 ? $" · {Fmt.Size(size)}" : "")));
             return;
         }
         var item = sel[0];
@@ -548,11 +548,11 @@ public partial class MainWindow
         panel.Children.Add(new TextBlock { Text = item.Name, FontSize = 16, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
         var meta = item.IsDir ? item.TypeName : $"{item.TypeName} · {item.SizeText}";
         panel.Children.Add(Centered(Muted(meta)));
-        if (item.ModifiedText.Length > 0) panel.Children.Add(Centered(Muted("Modified " + item.ModifiedText)));
+        if (item.ModifiedText.Length > 0) panel.Children.Add(Centered(Muted(Loc.T("Modified") + " " + item.ModifiedText)));
 
         if (!item.IsDir)
         {
-            var hint = Centered(Muted("Space to preview  ·  Enter to open", 12));
+            var hint = Centered(Muted(Loc.T("Space to preview  ·  Enter to open"), 12));
             hint.Margin = new Thickness(0, 14, 0, 0);
             panel.Children.Add(hint);
             return;
@@ -564,7 +564,7 @@ public partial class MainWindow
         var path = item.FullPath;
         var kids = await Task.Run(() => LoadChildrenSorted(path));
         if (!ReferenceEquals(ColumnsList.SelectedItem, item) || ColumnsList.SelectedItems.Count != 1) return;
-        header.Text = kids.Count == 0 ? Loc.T("Empty folder") : $"{kids.Count(k => k.IsDir)} folders, {kids.Count(k => !k.IsDir)} files";
+        header.Text = kids.Count == 0 ? Loc.T("Empty folder") : string.Format(Loc.T("{0} folders, {1} files"), kids.Count(k => k.IsDir), kids.Count(k => !k.IsDir));
         foreach (var k in kids.Take(14))
         {
             var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
@@ -575,7 +575,7 @@ public partial class MainWindow
             row.Children.Add(new TextBlock { Text = k.Name, TextTrimming = TextTrimming.CharacterEllipsis });
             panel.Children.Add(row);
         }
-        if (kids.Count > 14) panel.Children.Add(Muted($"and {kids.Count - 14:N0} more…", 12));
+        if (kids.Count > 14) panel.Children.Add(Muted(string.Format(Loc.T("and {0} more…"), (kids.Count - 14).ToString("N0")), 12));
     }
 
     static TextBlock Centered(TextBlock t) { t.TextAlignment = TextAlignment.Center; return t; }

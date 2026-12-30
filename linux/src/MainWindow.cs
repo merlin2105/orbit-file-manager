@@ -125,6 +125,7 @@ public partial class MainWindow : Window
         ApplyViewVisibility();
         InitZoom();
         WireEvents();
+        WireColumnsPan();
         InitInfoPanel();
 
         var paths = new List<string>();

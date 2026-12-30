@@ -517,6 +517,12 @@ public static class Loc
         ["Actions"] = "Aktionen",
         ["The action has no command."] = "Die Aktion hat keinen Befehl.",
         ["Original location"] = "Ursprünglicher Ort",
+        ["Select something to see it here."] = "Wähle etwas aus, um es hier zu sehen.",
+        ["→ opens a folder, ← goes up."] = "→ öffnet einen Ordner, ← geht nach oben.",
+        ["{0} folders, {1} files"] = "{0} Ordner, {1} Dateien",
+        ["Space to preview  ·  Enter to open"] = "Leertaste für Vorschau  ·  Eingabe zum Öffnen",
+        ["and {0} more…"] = "und {0} weitere…",
+        ["Scroll left/right"] = "Nach links/rechts scrollen",
     };
 }
 

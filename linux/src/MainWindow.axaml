@@ -386,7 +386,7 @@
 
             <!-- Miller Columns -->
             <Grid x:Name="ColumnsHost" IsVisible="False">
-              <ScrollViewer x:Name="ColumnsScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+              <ScrollViewer x:Name="ColumnsScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,14">
                 <StackPanel Orientation="Horizontal">
                   <StackPanel x:Name="AncestorColumns" Orientation="Horizontal"/>
                   <Border Width="{DynamicResource ColumnsWidth}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
@@ -398,6 +398,12 @@
                   </Border>
                 </StackPanel>
               </ScrollViewer>
+              <Grid x:Name="ColumnsPan" Height="12" VerticalAlignment="Bottom" Margin="10,0,10,2" IsVisible="False" Background="Transparent" Cursor="Hand"
+                    ToolTip.Tip="{local:Tr 'Scroll left/right'}">
+                <Border Height="4" VerticalAlignment="Center" CornerRadius="2" Background="{DynamicResource TrackBrush}" IsHitTestVisible="False"/>
+                <Border x:Name="ColumnsPanThumb" Height="4" VerticalAlignment="Center" CornerRadius="2" HorizontalAlignment="Left" Width="80"
+                        Background="{DynamicResource AccentBrush}" Cursor="SizeWestEast" IsHitTestVisible="True"/>
+              </Grid>
             </Grid>
 
             <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" IsVisible="False">
