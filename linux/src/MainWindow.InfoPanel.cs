@@ -58,6 +58,12 @@ public partial class MainWindow
         res["TileIconSize"] = icon;
         res["TileNameFont"] = font;
         res["TileLineHeight"] = line;
+        // the Miller columns stretch with the same zoom factor (rows, current column, preview column)
+        res["ColumnsWidth"] = Math.Max(170, Math.Round(290 * z));
+        res["ColumnsPreviewWidth"] = Math.Max(220, Math.Round(340 * z));
+        res["ColumnsIconSize"] = Math.Max(12, Math.Round(16 * Math.Min(1.7, z)));
+        res["ColumnsRowFont"] = Math.Round(12.5 * (0.9 + 0.1 * z) * 2) / 2;
+        if (S.ViewMode == "columns") Dispatcher.UIThread.Post(BuildAncestorColumns, DispatcherPriority.Background);
         if (GridList.ItemsPanelRoot is VirtualizingWrapPanel vp)
         {
             vp.ItemWidth = tileW;
@@ -87,7 +93,24 @@ public partial class MainWindow
 
     void ApplyZoomVisibility()
     {
-        if (ZoomBox != null) ZoomBox.IsVisible = S.ViewMode == "grid";
+        if (ZoomBox != null) ZoomBox.IsVisible = S.ViewMode is "grid" or "columns";
+    }
+
+    /// <summary>Width of an ancestor column in the Miller columns view (follows the tile zoom).</summary>
+    double ColAncestorWidth() => Math.Max(150, Math.Round(230 * tileZoom));
+
+    /// <summary>Shift + wheel (or wheel over the gaps/preview) pans the Miller columns horizontally.</summary>
+    void ColumnsScroll_Wheel(object sender, PointerWheelEventArgs e)
+    {
+        if ((e.KeyModifiers & KeyModifiers.Control) != 0) return; // Ctrl+wheel zooms (handled by the list)
+        bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        bool overList = FindAncestor<Avalonia.Controls.ListBox>(e.Source) != null;
+        if (!shift && overList) return; // plain wheel over a list scrolls that list vertically
+        double d = Math.Abs(e.Delta.Y) > 0.01 ? e.Delta.Y : e.Delta.X;
+        if (Math.Abs(d) < 0.01) return;
+        e.Handled = true;
+        var max = Math.Max(0, ColumnsScroll.Extent.Width - ColumnsScroll.Viewport.Width);
+        ColumnsScroll.Offset = new Vector(Math.Clamp(ColumnsScroll.Offset.X - d * 110, 0, max), ColumnsScroll.Offset.Y);
     }
 
     // ======================= information panel =======================

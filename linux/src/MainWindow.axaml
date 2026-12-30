@@ -41,9 +41,9 @@
         <DockPanel IsVisible="{Binding IsFile}" Opacity="{Binding ItemOpacity}" ToolTip.Tip="{Binding Tip}" ToolTip.ShowDelay="1200">
           <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="9" Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" Margin="6,0,0,0" IsVisible="{Binding IsDir}"/>
-          <Image DockPanel.Dock="Left" Source="{Binding SmallIcon}" Width="16" Height="16" Margin="0,0,9,0" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+          <Image DockPanel.Dock="Left" Source="{Binding SmallIcon}" Width="{DynamicResource ColumnsIconSize}" Height="{DynamicResource ColumnsIconSize}" Margin="0,0,9,0" RenderOptions.BitmapInterpolationMode="HighQuality"/>
           <Grid>
-            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding NameVisible}"/>
+            <TextBlock Text="{Binding Name}" FontSize="{DynamicResource ColumnsRowFont}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding NameVisible}"/>
             <TextBox Classes="field rename" Text="{Binding EditName, Mode=TwoWay}" IsVisible="{Binding IsRenaming}"/>
           </Grid>
         </DockPanel>
@@ -164,7 +164,7 @@
         <GridSplitter x:Name="Splitter" Grid.Column="1" Width="3" Background="{DynamicResource SplitterBg}" ResizeDirection="Columns" Focusable="False"/>
 
         <!-- ===================== MAIN ===================== -->
-        <Grid x:Name="MainArea" Grid.Column="2" Background="{DynamicResource ContentBg}" RowDefinitions="40,48,Auto,*,Auto">
+        <Grid x:Name="MainArea" Grid.Column="2" Background="{DynamicResource ContentBg}" RowDefinitions="40,48,Auto,*,Auto,Auto">
 
           <!-- Tab bar / title bar -->
           <Grid x:Name="TitleBar" ColumnDefinitions="Auto,*,Auto" Background="Transparent">
@@ -389,11 +389,11 @@
               <ScrollViewer x:Name="ColumnsScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal">
                   <StackPanel x:Name="AncestorColumns" Orientation="Horizontal"/>
-                  <Border Width="290" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
+                  <Border Width="{DynamicResource ColumnsWidth}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
                     <ListBox x:Name="ColumnsList" Classes="flat rows" Padding="0,4" SelectionMode="Multiple" IsTextSearchEnabled="True"
                              ItemTemplate="{StaticResource ColumnRowTemplate}"/>
                   </Border>
-                  <Border x:Name="ColumnPreview" Width="340" Padding="22,18">
+                  <Border x:Name="ColumnPreview" Width="{DynamicResource ColumnsPreviewWidth}" Padding="22,18">
                     <StackPanel x:Name="ColumnPreviewPanel"/>
                   </Border>
                 </StackPanel>
@@ -497,8 +497,11 @@
             </Grid>
           </Border>
 
+          <!-- Separator above the bottom bar -->
+          <Border Grid.Row="4" Height="1" Margin="12,4,12,0" Background="{DynamicResource LineBrush}"/>
+
           <!-- Bottom bar -->
-          <Grid Grid.Row="4" Margin="12,6,12,10">
+          <Grid Grid.Row="5" Margin="12,6,12,10">
             <Border Classes="pill" HorizontalAlignment="Left">
               <StackPanel Orientation="Horizontal">
                 <Button Classes="icon" Content="&#xE909;" FontSize="14" Click="FindEverywhere_Click" ToolTip.Tip="{local:Tr 'Search everywhere (Ctrl+K)'}"/>

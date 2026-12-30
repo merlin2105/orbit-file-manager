@@ -469,7 +469,7 @@ public partial class MainWindow
         for (int i = 0; i < chain.Count; i++)
         {
             var lb = MakeColumnList();
-            AncestorColumns.Children.Add(ColumnFrame(lb, 230));
+            AncestorColumns.Children.Add(ColumnFrame(lb, ColAncestorWidth()));
             lists.Add((lb, chain[i], i + 1 < chain.Count ? chain[i + 1] : p));
         }
         ScrollColumnsToEnd();
@@ -540,7 +540,8 @@ public partial class MainWindow
             return;
         }
         var item = sel[0];
-        var img = new Image { Width = 140, Height = 140, Margin = new Thickness(0, 6, 0, 14), HorizontalAlignment = HorizontalAlignment.Center, Stretch = Stretch.Uniform };
+        var prev = Math.Round(140 * Math.Clamp(tileZoom, 0.7, 1.6));
+        var img = new Image { Width = prev, Height = prev, Margin = new Thickness(0, 6, 0, 14), HorizontalAlignment = HorizontalAlignment.Center, Stretch = Stretch.Uniform };
         RenderOptions.SetBitmapInterpolationMode(img, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
         img.Bind(Image.SourceProperty, new Avalonia.Data.Binding(nameof(FileItem.LargeIcon)) { Source = item });
         panel.Children.Add(img);
