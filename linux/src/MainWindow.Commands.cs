@@ -209,7 +209,7 @@ public partial class MainWindow
         menu.Items.Add(hidden);
         if (IconPack.IsActive)
         {
-            var thumbs = MI(Loc.T("Photo and video thumbnails"), "", () => SetPackThumbnails(!S.PackThumbnails));
+            var thumbs = MI(Loc.T("Photo, video and cover thumbnails"), "", () => SetPackThumbnails(!S.PackThumbnails));
             thumbs.IsTicked = S.PackThumbnails;
             menu.Items.Add(thumbs);
         }

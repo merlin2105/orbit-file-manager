@@ -90,13 +90,13 @@ public static class IconService
         return null;
     }
 
-    // With an icon pack on: keep real thumbnails for photos/videos (large view) and the system icon for drive roots.
+    // With an icon pack on: keep real thumbnails for photos, videos and album art (large view) and the system icon for drive roots.
     static bool UsePack(FileItem f, bool large)
     {
         if (!IconPack.IsActive) return false;
         if (f.IsDir) return f.IsRemote || f.FullPath != "/";
         if (large && !f.IsRemote && ModelExts.Contains(f.Ext)) return !AppSettings.Current.ModelThumbnails;
-        if (large && !f.IsRemote && AppSettings.Current.PackThumbnails && MediaExts.Contains(f.Ext)) return false;
+        if (large && !f.IsRemote && AppSettings.Current.PackThumbnails && (MediaExts.Contains(f.Ext) || CoverExts.Contains(f.Ext))) return false;
         return true;
     }
 
@@ -175,7 +175,7 @@ public static class IconService
                 img = job.Mode switch
                 {
                     ModePack => IconPack.Render(job.Path, job.Px),
-                    ModeThumb => Thumbnail(job.Path, job.Px) ?? SystemIcon(job, job.Px),
+                    ModeThumb => Thumbnail(job.Path, job.Px) ?? PackFallback(job),
                     _ => SystemIcon(job, job.Px)
                 };
             }
@@ -192,6 +192,17 @@ public static class IconService
             if (img != null && ws != null)
                 Dispatcher.UIThread.Post(() => { foreach (var a in ws) a(img); }, DispatcherPriority.Background);
         }
+    }
+
+    /// <summary>Thumbnail missing (e.g. an MP3 without embedded cover): with an icon pack show the pack icon, not the theme icon.</summary>
+    static IImage PackFallback(Job job)
+    {
+        if (IconPack.IsActive)
+        {
+            var packed = IconPack.Render(IconPack.Resolve(job.Name, false), job.Px);
+            if (packed != null) return packed;
+        }
+        return SystemIcon(job, job.Px);
     }
 
     static IImage SystemIcon(Job job, int px)
