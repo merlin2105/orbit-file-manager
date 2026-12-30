@@ -227,6 +227,7 @@
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
               <Button Classes="icon" Content="&#xE72C;" Click="Refresh_Click" ToolTip.Tip="{local:Tr 'Refresh (F5)'}"/>
               <Button x:Name="TerminalBtn" Classes="icon" Content="&#xE756;" Click="Terminal_Click" ToolTip.Tip="{local:Tr 'Open in Terminal'}" Margin="2,0,0,0"/>
+              <ToggleButton x:Name="InfoBtn" Classes="icon" Content="&#xE946;" FontSize="14" Click="InfoBtn_Click" ToolTip.Tip="{local:Tr 'Information panel (F11)'}" Margin="2,0,0,0"/>
             </StackPanel>
           </Grid>
 

@@ -96,11 +96,15 @@ public partial class MainWindow
 
     void InitInfoPanel()
     {
-        if (S.InfoPanel) { infoOpen = true; InfoPanel.IsVisible = true; }
+        infoOpen = S.InfoPanel;
+        InfoPanel.IsVisible = infoOpen;
+        if (InfoBtn != null) InfoBtn.IsChecked = infoOpen;
         UpdateInfoPanel();
     }
 
     void ToggleInfoPanel() => SetInfoPanel(!infoOpen);
+
+    void InfoBtn_Click(object sender, RoutedEventArgs e) => SetInfoPanel(InfoBtn.IsChecked == true);
 
     void InfoPanelClose_Click(object sender, RoutedEventArgs e) => SetInfoPanel(false);
 
@@ -115,6 +119,7 @@ public partial class MainWindow
     {
         infoOpen = open;
         InfoPanel.IsVisible = open;
+        if (InfoBtn != null && InfoBtn.IsChecked != open) InfoBtn.IsChecked = open;
         S.InfoPanel = open;
         SaveSoon();
         UpdateInfoPanel();

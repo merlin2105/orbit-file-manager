@@ -129,7 +129,7 @@ public partial class MainWindow
                         Log($"  moveto {ActiveList.SelectedItems.Count} -> {arg}");
                         break;
                     case "status":
-                        Log($"  status='{(SelText.IsVisible ? SelText.Text : "(hidden)")}' info='{InfoName.Text}' rows={InfoRows.Children.Count} hint='{InfoHint.Text}' panel={InfoPanel.IsVisible}");
+                        Log($"  status='{(SelText.IsVisible ? SelText.Text : "(hidden)")}' info='{InfoName.Text}' rows={InfoRows.Children.Count} panel={InfoPanel.IsVisible} btn={InfoBtn.IsChecked}");
                         break;
                     case "findwhere":
                         if (FindResults.SelectedItem is SearchHit fh) OpenHit(fh, true);
