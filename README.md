@@ -7,12 +7,60 @@ Tabs, four views, instant search, previews, archives, split panes, network drive
 
 [**🌐 Visit the Orbit Website**](https://danny19862025.github.io/orbit-file-manager/) · **⬇ Download:** [**Microsoft Store**](https://apps.microsoft.com/detail/9PJ3HSP7FZHP?hl=en-us&gl=AU&ocid=pdpshare) · [**Windows**](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/OrbitSetup-1.0.11.exe) · [**Linux**](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/Orbit-1.0.11-linux-x64.tar.gz) · [all releases](https://github.com/danny19862025/orbit-file-manager/releases/latest) · [Report a bug](https://github.com/danny19862025/orbit-file-manager/issues) · [Buy me a coffee](https://buymeacoffee.com/danny1986)
 
+> **Dieser Fork** (`merlin2105/orbit-file-manager`) basiert auf Orbit **1.0.11** und erweitert die **Linux-Version** um eine deutsche Oberfläche, Dolphin-Komfort, Zoom in allen Ansichten, Undo, Finder-artiges Drag & Drop und mehr. Die Windows-App bleibt unverändert. → [Was dieser Fork zusätzlich eingebaut hat](#was-dieser-fork-zusätzlich-eingebaut-hat-linux)
+
 ![Orbit](docs/screenshots/main-grid.png)
 
 ---
 
+---
+
+## Was dieser Fork zusätzlich eingebaut hat (Linux)
+
+Basis ist das Original von [danny19862025/orbit-file-manager](https://github.com/danny19862025/orbit-file-manager) in Version **1.0.11**.
+Alle Änderungen betreffen die Linux-Version (`linux/`); die Windows-Version ist unverändert. Lizenz: siehe [LICENSE](LICENSE) — Credits an das Original.
+
+### Sprache & Oberfläche
+- **Deutsche Oberfläche** über eine geschlossene Übersetzungsschicht (`Loc.T` + `de.json`, ~500 Texte), live umschaltbar in den Einstellungen
+- **Dolpin-artiges Sortieren & Gruppieren**: „Ordner zuerst", A–Z / Z–A, Gruppen nach Name/Größe/Datum/Typ/Tags, „Versteckte zuletzt"
+- **F2 / Klick-zum-Umbenennen** für markierte Elemente, **Entfernen-Taste** legt in den Papierkorb
+- **Neues Orbit-Icon** und eigenes Icon-Pack (`~/.local/share/icons/merlin_new/`)
+- **Seitenleiste anpassbar**: Schriftgröße, Zeilenhöhe, Bereiche ein-/ausblenden, eigene Bereiche, Reihenfolge per Drag & Drop
+- **Favoriten-Pills** oben: die letzten 5 Orte als schnelle Pillen
+- **Dünne Trennlinie** zwischen Dateiliste und Statusleiste, **kompakter Zoom-Regler** in der Status-Pille
+
+### Ansichten & Zoom
+- **Zoom in jede Ansicht**: Kachel-, Detail-, Baum- und Spaltenansicht skalieren Icons, Schrift und Abstände
+- **Regler unten rechts** (immer sichtbar) **und Strg + Mausrad** überall
+- **Spaltenansicht (Miller Columns)**: eigene Spaltenbreiten, Vorschauspalte, horizontales Schieben per Shift+Mausrad und **schmale Pan-Leiste** unten
+- **Info-/Vorschau-Panel rechts** (F11) mit Toggle-Button in der Toolbar: großes Bild, Metadaten, bei Ordnern rekursive Größe
+- **Detail-Spalten konfigurierbar**: Datum/Typ/Größe/Berechtigungen/Besitzer ein-/ausblenden, Breiten werden gemerkt
+- **Keine sichtbaren Scrollbalken** (bewusste Entscheidung) — Mausrad/Shift+Mausrad/Pan-Leiste übernehmen das Scrollen
+
+### Suchen
+- **„Ab hier"-Testsuche**: rekursive Namenssuche ab dem aktuellen Ordner (auch über pCloud-/FUSE-Mounts, wo der Index nicht greift), parallel zur „Überall"-Indexsuche
+- Treffer mit **Icon-Vorschau (40 px)**, **Ordner-Symbol** je Zeile und Button „Im Ordner anzeigen"
+- Enter im Suchfeld startet die Testsuchergebnisse, Hervorhebung der Treffer
+
+### Dateiaktionen
+- **Rückgängig (Strg+Z)** für Verschieben, Umbenennen, Batch-Rename und Papierkorb — Stack der letzten 10 Aktionen, funktioniert auch über Laufwerksgrenzen (zurückkopieren)
+- **Batch-Rename-Dialog** (Muster, Zähler, Vorschau)
+- **Auswahl-Summe in der Statusleiste**: „N markiert · Gesamtgröße" inklusive rekursiver Ordnergrößen (standardmäßig an, abschaltbar)
+- **KDE-Servicemenüs** aus `~/.local/share/kio/servicemenus` und `/usr/share/kio/servicemenus` im Kontextmenü
+- **Laufwerks-Kapazität**: Balken/Anteil in der Sidebar, Tooltip mit belegt/frei, Warnfarben
+
+### Drag & Drop wie im Finder
+- **Spring-Loading**: kurz über einem Ordner verweilen (einstellbar, Standard **2 s** in Einstellungen › Allgemein › *Ordner beim Verweilen öffnen*) öffnet den Ordner in der Hauptansicht — in der Dateiliste, in der **Seitenleiste** (mit Hervorhebung) und über **Tabs**
+- **Popup beim Ablegen**: einfacher Drop in einen Ordner fragt **„Hierher kopieren / Hierher verschieben / Verknüpfung hierher / Abbrechen"** (am Mauszeiger). Strg/Shift entscheiden weiterhin sofort (Kopieren / Verschieben / Verknüpfung)
+- Drops auf **Tabs** und **Adressleiste** funktionieren genauso; „Als Verknüpfung" ist überall verfügbar
+
+### Technik (Linux)
+- Läuft **nativ auf Wayland** (Avalonia.Wayland) mit automatischem X11-Fallback — dadurch korrekte Drag-&-Drop-Cursor unter KWin (XWayland zeigt dort systembedingt das 🚫-Symbol). `ORBIT_USE_X11=1` erzwingt den XWayland-Backend wieder
+- Baut mit .NET 10 / Avalonia 12.2 wie das Original: `dotnet publish linux/Orbit.Linux.csproj -c Release -r linux-x64 --self-contained true`
+
 ## Contents
 
+- [**Fork: Was wir zusätzlich eingebaut haben**](#was-dieser-fork-zusätzlich-eingebaut-hat-linux)
 - [Install](#install) — [Windows](#windows--step-by-step) · [Linux](#linux) · [Update](#update) · [Uninstall](#uninstall) · [Installation problems](#installation-problems)
 - [The main window](#the-main-window) — sidebar, tabs, path bar, command bar, status bar
 - [Views](#views) — Grid, Details, Columns, Tree
