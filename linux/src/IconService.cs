@@ -38,7 +38,9 @@ public static class IconService
     static readonly HashSet<string> VideoExts = new(StringComparer.OrdinalIgnoreCase)
         { ".mp4", ".mkv", ".mov", ".avi", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".3gp", ".flv", ".ogv" };
     static readonly HashSet<string> CoverExts = new(StringComparer.OrdinalIgnoreCase) { ".mp3", ".flac", ".m4a", ".ogg", ".opus" };
-    static readonly HashSet<string> ThumbExts = new(ImageExts.Concat(VideoExts).Concat(CoverExts).Concat(new[] { ".pdf", ".svg" }), StringComparer.OrdinalIgnoreCase);
+    static readonly HashSet<string> ModelExts = new(StringComparer.OrdinalIgnoreCase)
+        { ".stl", ".obj", ".3mf", ".ply", ".glb", ".gltf" };
+    static readonly HashSet<string> ThumbExts = new(ImageExts.Concat(VideoExts).Concat(CoverExts).Concat(ModelExts).Concat(new[] { ".pdf", ".svg" }), StringComparer.OrdinalIgnoreCase);
     static readonly HashSet<string> MediaExts = new(ImageExts.Concat(VideoExts), StringComparer.OrdinalIgnoreCase);
 
     public static void Init()
@@ -93,7 +95,7 @@ public static class IconService
     {
         if (!IconPack.IsActive) return false;
         if (f.IsDir) return f.IsRemote || f.FullPath != "/";
-        if (large && !f.IsRemote && AppSettings.Current.PackThumbnails && MediaExts.Contains(f.Ext)) return false;
+        if (large && !f.IsRemote && AppSettings.Current.PackThumbnails && (MediaExts.Contains(f.Ext) || ModelExts.Contains(f.Ext))) return false;
         return true;
     }
 
