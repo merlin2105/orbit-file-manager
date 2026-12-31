@@ -31,10 +31,16 @@ public sealed class ConnectDialog : OrbitWindow
     WrapPanel rcloneGetPanel;
     Ellipse cloudDot;
     string cloudFolder;
+    const string DefaultDriveProfile = "orbit-gdrive";
+    ComboBox driveProfiles;
+    StackPanel driveProfilePanel;
+    string selectedDriveProfile;
+    int profileRequest;
 
     /// <summary>Full "connect to server" form. Pass an entry to edit it.</summary>
     public ConnectDialog(Window owner, ServerEntry edit = null)
     {
+        selectedDriveProfile = edit?.Protocol == "gdrive" ? edit.Host : null;
         BuildUi(edit != null ? Loc.T("Edit server") : Loc.T("Connect to server"));
         if (edit != null)
         {
@@ -184,6 +190,13 @@ public sealed class ConnectDialog : OrbitWindow
         c2.Children.Add(new TextBlock { Text = Loc.T("Or mount it as a folder (advanced)"), FontWeight = FontWeight.SemiBold });
         rcloneStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new Thickness(0, 4, 0, 0) }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
         c2.Children.Add(rcloneStatus);
+        driveProfiles = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        driveProfilePanel = new StackPanel
+        {
+            IsVisible = false, Spacing = 4, Margin = new Thickness(0, 10, 0, 0),
+            Children = { Label("rclone profile"), driveProfiles }
+        };
+        c2.Children.Add(driveProfilePanel);
         rcloneGetPanel = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
         rcloneGetBtn = Ui.Dlg(Loc.T("Get rclone"));
         rcloneGetBtn.Margin = new Thickness(0, 0, 8, 0);
@@ -266,6 +279,7 @@ public sealed class ConnectDialog : OrbitWindow
             RefreshCloud();
             return;
         }
+        profileRequest++;
         okBtn.Content = Loc.T("Connect");
         okBtn.IsEnabled = true;
         ToolTip.SetTip(okBtn, null);
@@ -317,6 +331,34 @@ public sealed class ConnectDialog : OrbitWindow
         okBtn.Content = Loc.T("Sign in & mount");
         okBtn.IsEnabled = rclone != null && fuse;
         ToolTip.SetTip(okBtn, okBtn.IsEnabled ? null : Loc.T("Install rclone and FUSE first"));
+        int request = ++profileRequest;
+        driveProfilePanel.IsVisible = Proto == "gdrive" && rclone != null && fuse;
+        if (driveProfilePanel.IsVisible)
+        {
+            okBtn.IsEnabled = false;
+            LoadDriveProfiles(rclone, request);
+        }
+    }
+
+    async void LoadDriveProfiles(string rclone, int request)
+    {
+        var previous = driveProfiles.SelectedItem as string ?? selectedDriveProfile;
+        string[] profiles;
+        try { profiles = await CloudMount.GoogleDriveProfilesAsync(rclone); }
+        catch
+        {
+            if (request != profileRequest) return;
+            ShowError(Loc.T("Could not read rclone profiles. Use Check again to retry."));
+            return;
+        }
+        if (request != profileRequest) return;
+        if (profiles.Length == 0) profiles = new[] { DefaultDriveProfile };
+        if (previous != null && !profiles.Contains(previous, StringComparer.Ordinal))
+            profiles = profiles.Prepend(previous).ToArray();
+        driveProfiles.ItemsSource = profiles;
+        driveProfiles.SelectedItem = previous ?? profiles.FirstOrDefault(p => p == DefaultDriveProfile) ?? profiles[0];
+        errorText.IsVisible = false;
+        okBtn.IsEnabled = true;
     }
 
     void Ok()
@@ -340,7 +382,7 @@ public sealed class ConnectDialog : OrbitWindow
             Result = new ServerEntry
             {
                 Protocol = Proto,
-                Host = Proto == "gdrive" ? "orbit-gdrive" : "orbit-dropbox", // rclone remote name
+                Host = Proto == "gdrive" ? (driveProfiles.SelectedItem as string ?? DefaultDriveProfile) : "orbit-dropbox",
                 Name = string.IsNullOrWhiteSpace(nameBox.Text) ? null : nameBox.Text.Trim()
             };
             Save = saveCheck.IsChecked == true;

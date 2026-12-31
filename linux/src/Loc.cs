@@ -71,6 +71,8 @@ public static class Loc
         ["Restart Orbit to apply the imported settings."] = "Starte Orbit neu, um die importierten Einstellungen zu übernehmen.",
         ["Settings exported."] = "Einstellungen exportiert.",
         ["Invalid settings backup"] = "Ungültige Orbit-Einstellungssicherung",
+        ["rclone profile"] = "rclone-Profil",
+        ["Could not read rclone profiles. Use Check again to retry."] = "rclone-Profile konnten nicht geladen werden. Klicke auf „Erneut prüfen“.",
         ["3D model thumbnails"] = "3D-Modellvorschauen",
         ["A fast, modern file manager for Linux."] = "Ein schneller, moderner Dateimanager für Linux.",
         ["A name can't contain “/” or be “.” or “..”"] = "Ein Name darf kein „/“ enthalten und nicht „.“ oder „..“ sein",

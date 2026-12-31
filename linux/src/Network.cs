@@ -36,7 +36,7 @@ public sealed class ServerEntry
     [JsonIgnore]
     public string DisplayName => !string.IsNullOrWhiteSpace(Name) ? Name : Protocol switch
     {
-        "gdrive" => Loc.T("Google Drive"),
+        "gdrive" => Host == "orbit-gdrive" ? Loc.T("Google Drive") : $"Google Drive ({Host})",
         "dropbox" => Loc.T("Dropbox"),
         "sftp" => $"{(string.IsNullOrEmpty(User) ? "" : User + "@")}{Host}",
         "webdav" => Host,
@@ -573,6 +573,16 @@ public static class CloudMount
         return (p.ExitCode, (await outTask) + (await errTask));
     }
 
+    internal static async Task<string[]> GoogleDriveProfilesAsync(string rclone)
+    {
+        var (code, output) = await RunAsync(rclone, new[] { "listremotes", "--type", "drive", "--exact" }, TimeSpan.FromSeconds(8));
+        if (code != 0) throw new IOException("rclone listremotes failed");
+        return output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Where(line => line.EndsWith(':'))
+            .Select(line => line[..^1])
+            .ToArray();
+    }
+
     /// <summary>Creates the rclone remote if needed; this opens the provider's sign-in page in the browser.</summary>
     public static async Task<string> EnsureRemoteAsync(string rclone, string name, string protocol)
     {
@@ -598,7 +608,7 @@ public static class CloudMount
     {
         var existing = MountedPath(name);
         if (existing != null) return (existing, null);
-        var root = System.IO.Path.Combine(Xdg.Data, "Orbit", "mounts", label);
+        var root = System.IO.Path.Combine(Xdg.Data, "Orbit", "mounts", "remote-" + Uri.EscapeDataString(name));
         try { Directory.CreateDirectory(root); } catch (Exception ex) { return (null, ex.Message); }
         if (IsMountPoint(root)) { try { Process.Start("fusermount3", new[] { "-u", root })?.WaitForExit(3000); } catch { } }
         var psi = new ProcessStartInfo(rclone) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
