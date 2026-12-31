@@ -106,7 +106,7 @@ public partial class MainWindow : Window
         toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
         toastTimer.Tick += (_, _) => { toastTimer.Stop(); ToastBorder.IsVisible = false; };
         saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        saveTimer.Tick += (_, _) => { saveTimer.Stop(); CaptureState(); S.Save(); };
+        saveTimer.Tick += (_, _) => { saveTimer.Stop(); if (PickSession.Active) return; CaptureState(); S.Save(); };
 
         RestorePlacement();
         BuildPlaces();
@@ -127,6 +127,7 @@ public partial class MainWindow : Window
         InitZoom();
         WireEvents();
         WireAudioPlayer();
+        InitPickMode();
         WireColumnsPan();
         InitInfoPanel();
 
@@ -281,7 +282,7 @@ public partial class MainWindow : Window
         S.VisibleColumns = DetailsColumns.Instance.VisibleList();
     }
 
-    void SaveSoon() { saveTimer.Stop(); saveTimer.Start(); }
+    void SaveSoon() { if (PickSession.Active) return; saveTimer.Stop(); saveTimer.Start(); }
 
     void Min_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     void Max_Click(object sender, RoutedEventArgs e) =>
@@ -1304,6 +1305,7 @@ public partial class MainWindow : Window
     async void OpenItems(List<FileItem> sel, bool newTab = false)
     {
         if (sel.Count == 0) return;
+        if (!newTab && TryPickSelection(sel)) return;
         if (sel.Any(f => f.IsRecycled)) { Toast(RecycledHint); return; }
         if (sel.Count == 1 && sel[0].IsDir && !newTab)
         {

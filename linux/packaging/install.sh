@@ -20,6 +20,15 @@ command -v update-desktop-database >/dev/null && update-desktop-database "$apps"
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q "${icons%/256x256/apps}" 2>/dev/null || true
 if [ "${1:-}" = "--default" ]; then
   xdg-mime default orbit-file-manager.desktop inode/directory && echo "Orbit is now the default app for folders."
+  # File dialogs of portal-using apps (browsers etc.) are answered by Orbit instead of the desktop's dialog.
+  data="${XDG_DATA_HOME:-$HOME/.local/share}"; conf="${XDG_CONFIG_HOME:-$HOME/.config}"
+  pdir="$data/xdg-desktop-portal/portals"; cdir="$conf/xdg-desktop-portal"; sdir="$data/dbus-1/services"
+  mkdir -p "$pdir" "$cdir" "$sdir"
+  printf '[portal]\nDBusName=org.freedesktop.impl.portal.desktop.orbit\nInterfaces=org.freedesktop.impl.portal.FileChooser;\nUseIn=KDE;GNOME;\n' > "$pdir/orbit.portal"
+  [ -f "$cdir/portals.conf" ] || printf '[preferred]\ndefault=kde;gtk;\norg.freedesktop.impl.portal.FileChooser=orbit;\n' > "$cdir/portals.conf"
+  printf '[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.orbit\nExec=%s --portal\n' "$dest/orbit" > "$sdir/org.freedesktop.impl.portal.desktop.orbit.service"
+  systemctl --user restart xdg-desktop-portal 2>/dev/null || true
+  echo "Orbit also answers file dialogs from portal apps (open/save)."
 fi
 echo "Installed Orbit to $dest — find it in your app menu, or run: orbit"
 case ":$PATH:" in *":$bin:"*) ;; *) echo "(Add $bin to your PATH to start it with the orbit command.)";; esac

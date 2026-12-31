@@ -337,6 +337,7 @@ public partial class MainWindow
     // =====================================================================
     void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (PickSession.Active && e.Key == Key.Escape) { PickSession.Cancel(); e.Handled = true; return; }
         var key = e.Key;
         var m = e.KeyModifiers;
         mods = m;

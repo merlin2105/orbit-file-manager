@@ -57,6 +57,9 @@ Alle Änderungen betreffen die Linux-Version (`linux/`); die Windows-Version ist
 - **Popup beim Ablegen**: einfacher Drop in einen Ordner fragt **„Hierher kopieren / Hierher verschieben / Verknüpfung hierher / Abbrechen"** (am Mauszeiger). Strg/Shift entscheiden weiterhin sofort (Kopieren / Verschieben / Verknüpfung)
 - Drops auf **Tabs** und **Adressleiste** funktionieren genauso; „Als Verknüpfung" ist überall verfügbar
 
+### System-Integration (Linux)
+- **Orbit als Datei-Dialog**: Über `xdg-desktop-portal` beantwortet Orbit die Datei-Auswahl (Öffnen/Speichern) von Browsern und anderen Apps — „Upload a photo…“ in GitHub & Co. öffnet damit ein Orbit-Fenster (mit Titel-Banner, Öffnen/Abbrechen, Enter/Doppelklick wählt eine Datei; Esc bricht ab) statt des KDE-Dialogs. Wird von `install.sh --default` eingerichtet (Portal-Backend `org.freedesktop.impl.portal.desktop.orbit`, D-Bus-aktiviert).
+
 ### Technik (Linux)
 - Läuft **nativ auf Wayland** (Avalonia.Wayland) mit automatischem X11-Fallback — dadurch korrekte Drag-&-Drop-Cursor unter KWin (XWayland zeigt dort systembedingt das 🚫-Symbol). `ORBIT_USE_X11=1` erzwingt den XWayland-Backend wieder
 - Baut mit .NET 10 / Avalonia 12.2 wie das Original: `dotnet publish linux/Orbit.Linux.csproj -c Release -r linux-x64 --self-contained true`
@@ -102,6 +105,9 @@ All changes are in the Linux version (`linux/`); the Windows app is untouched. L
 - **Spring-loading**: resting the pointer on a folder (configurable, default **2 s** in Settings › General › *Open a folder while hovering*) opens it in the main view — in the file list, in the **sidebar** (with row highlight) and over **tabs**
 - **Drop chooser popup**: a plain drop into a folder asks **"Copy here / Move here / Create link here / Cancel"** at the pointer. Ctrl/Shift still decide directly (copy / move / link)
 - Drops on **tabs** and **breadcrumbs** work the same way; "create link" is available everywhere
+
+### System integration (Linux)
+- **Orbit as the file dialog**: through `xdg-desktop-portal`, Orbit answers the open/save file chooser of browsers and other apps — "Upload a photo…" on GitHub & co. opens an Orbit window (title banner, Open/Cancel, Enter or double-click picks a file, Esc cancels) instead of the KDE dialog. Installed by `install.sh --default` (portal backend `org.freedesktop.impl.portal.desktop.orbit`, D-Bus activated).
 
 ### Technical (Linux)
 - Runs **natively on Wayland** (Avalonia.Wayland) with automatic X11 fallback — this gives correct drag-and-drop cursors under KWin (XWayland always shows the system no-drop glyph there). `ORBIT_USE_X11=1` forces the XWayland backend again

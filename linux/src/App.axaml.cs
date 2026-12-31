@@ -34,17 +34,28 @@ public partial class App : Application
             // orbit --preview <file or folder>  — open there and show the quick preview
             string start = null, preview = null;
             var args = Args;
-            for (int i = 0; i < args.Length; i++)
+            if (PickSession.Active)
             {
-                if (args[i] == "--preview" && i + 1 < args.Length) preview = args[++i];
-                else if (args[i] == "--space" && i + 1 < args.Length) MainWindow.PendingSpacePath = args[++i];
-                else if (args[i] == "--convert" && i + 1 < args.Length) MainWindow.PendingConvertPath = args[++i];
-                else if ((args[i] == "--lock" || args[i] == "--unlock") && i + 1 < args.Length) { MainWindow.PendingLock = (args[i] == "--lock", args[i + 1]); i++; }
-                else if (args[i].StartsWith("file://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(args[i], UriKind.Absolute, out var u)) start ??= u.LocalPath;
-                else start ??= args[i];
+                // picker mode: its own arguments (socket + payload) are not a path to open
+                preview = null;
+                if (!string.IsNullOrEmpty(PickSession.StartFolder) && System.IO.Directory.Exists(PickSession.StartFolder))
+                    start = PickSession.StartFolder;
             }
-            // One-shot runs (extra windows, the scripted test driver) neither hand over nor stay in the background.
-            bool oneShot = (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ORBIT_TEST_SCRIPT"))
+            else
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (args[i] == "--preview" && i + 1 < args.Length) preview = args[++i];
+                    else if (args[i] == "--space" && i + 1 < args.Length) MainWindow.PendingSpacePath = args[++i];
+                    else if (args[i] == "--convert" && i + 1 < args.Length) MainWindow.PendingConvertPath = args[++i];
+                    else if ((args[i] == "--lock" || args[i] == "--unlock") && i + 1 < args.Length) { MainWindow.PendingLock = (args[i] == "--lock", args[i + 1]); i++; }
+                    else if (args[i].StartsWith("file://", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(args[i], UriKind.Absolute, out var u)) start ??= u.LocalPath;
+                    else start ??= args[i];
+                }
+            }
+            // One-shot runs (extra windows, the scripted test driver, the portal picker) neither hand over nor stay in the background.
+            bool oneShot = PickSession.Active
+                || (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ORBIT_TEST_SCRIPT"))
                     && Environment.GetEnvironmentVariable("ORBIT_TEST_BG") != "1")
                 || MainWindow.PendingSpacePath != null || MainWindow.PendingConvertPath != null || MainWindow.PendingLock != null;
             MainWindow.BackgroundEnabled = !oneShot;

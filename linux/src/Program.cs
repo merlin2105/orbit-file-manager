@@ -8,6 +8,9 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (Array.IndexOf(args, "--portal") >= 0) return PortalBackend.Run();
+        var pick = Array.IndexOf(args, "--pick");
+        if (pick >= 0 && pick + 2 < args.Length) PickSession.Configure(args[pick + 1], args[pick + 2]);
         App.Args = args;
         AppDomain.CurrentDomain.UnhandledException += (_, a) => { if (a.ExceptionObject is Exception ex) AppSettings.LogError(ex); };
         System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, a) => { AppSettings.LogError(a.Exception); a.SetObserved(); };
