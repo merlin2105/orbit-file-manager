@@ -448,9 +448,24 @@ public sealed class SettingsWindow : OrbitWindow
         export.Click += async (_, _) => await TransferSettingsAsync(false);
         var import = Ui.Dlg(Loc.T("Import settings"));
         import.Click += async (_, _) => await TransferSettingsAsync(true);
-        p.Children.Add(Ui.SettingRow(Loc.T("Settings and saved servers"),
-            Loc.T("Includes sidebar, tabs and server settings. Passwords, tokens and key files stay outside the backup."),
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { export, import } }));
+        var backupDescription = Ui.Sub(Loc.T("Includes sidebar, tabs and server settings. Passwords, tokens and key files stay outside the backup."));
+        backupDescription.TextWrapping = TextWrapping.Wrap;
+        var backupActions = new WrapPanel();
+        foreach (var button in new[] { export, import })
+        {
+            button.Margin = new Thickness(0, 0, 8, 6);
+            backupActions.Children.Add(button);
+        }
+        p.Children.Add(Ui.Row(new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("Settings and saved servers"), TextWrapping = TextWrapping.Wrap },
+                backupDescription,
+                backupActions,
+            },
+        }));
 
         p.Children.Add(Ui.H2(Loc.T("System")));
         var defFm = Ui.Check(null, SystemIntegration.IsDefault());
