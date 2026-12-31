@@ -68,7 +68,7 @@ public sealed class ConnectDialog : OrbitWindow
         passwordPanel.IsVisible = true;
         userPanel.IsVisible = askUser;
         userBox.Text = user ?? Environment.UserName;
-        pwLabel.Text = askUser ? "Password (not saved)" : "Password or key passphrase (not saved)";
+        pwLabel.Text = Loc.T(askUser ? "Password (not saved)" : "Password or key passphrase (not saved)");
         Opened += (_, _) => { if (askUser && string.IsNullOrEmpty(user)) userBox.Focus(); else pwBox.Focus(); };
     }
 
@@ -77,7 +77,10 @@ public sealed class ConnectDialog : OrbitWindow
     bool IsCloud => Proto is "gdrive" or "dropbox";
     string CloudName => Proto == "gdrive" ? Loc.T("Google Drive") : Loc.T("Dropbox");
 
-    static TextBlock Label(string text) => new TextBlock { Text = text, FontSize = 12, Margin = new Thickness(0, 10, 0, 4) }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
+    static TextBlock Label(string text) => new TextBlock { Text = Loc.T(text), FontSize = 12, Margin = new Thickness(0, 10, 0, 4) }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
+
+    /// <summary>Translates a template and fills in the cloud name / folder path.</summary>
+    string CloudT(string key) => Loc.T(key).Replace("{CloudName}", CloudName).Replace("{Path}", cloudFolder ?? "");
 
     void BuildUi(string title)
     {
@@ -258,8 +261,8 @@ public sealed class ConnectDialog : OrbitWindow
             passwordPanel.IsVisible = false;
             keyPanel.IsVisible = false;
             httpsCheck.IsVisible = false;
-            protoHint.Text = $"Use a {CloudName} sync app (recommended), or mount it as a folder with rclone. " +
-                             "Either way you sign in on Google's or Dropbox's own page — Orbit never sees your password.";
+            protoHint.Text = CloudT("Use a {CloudName} sync app (recommended), or mount it as a folder with rclone. " +
+                                    "Either way you sign in on Google's or Dropbox's own page — Orbit never sees your password.");
             RefreshCloud();
             return;
         }
@@ -269,13 +272,13 @@ public sealed class ConnectDialog : OrbitWindow
         keyPanel.IsVisible = p == "sftp";
         passwordPanel.IsVisible = true;
         httpsCheck.IsVisible = p == "webdav";
-        pathLabel.Text = p switch { "smb" => "Share and folder (e.g. media/movies)", "sftp" => "Folder (blank = home folder)", _ => "Path on server (optional)" };
-        protoHint.Text = p switch
+        pathLabel.Text = Loc.T(p switch { "smb" => "Share and folder (e.g. media/movies)", "sftp" => "Folder (blank = home folder)", _ => "Path on server (optional)" });
+        protoHint.Text = Loc.T(p switch
         {
             "smb" => "Windows file shares, Samba and most NAS boxes, opened through GVfs like in your file manager. Leave the password empty for guest shares.",
             "sftp" => "Any server you can SSH into. Orbit checks the server's identity the first time and warns you if it ever changes.",
             _ => "WebDAV folders such as Nextcloud, ownCloud or a NAS, opened through GVfs."
-        };
+        });
     }
 
     void RefreshCloud()
@@ -285,21 +288,21 @@ public sealed class ConnectDialog : OrbitWindow
         if (found != null)
         {
             cloudDot.Fill = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80));
-            cloudStatus.Text = $"A {CloudName} folder is set up";
-            cloudDetail.Text = $"Your files are at {found.Path}. It's already in the sidebar under Network.";
+            cloudStatus.Text = CloudT("A {CloudName} folder is set up");
+            cloudDetail.Text = CloudT("Your files are at {Path}. It's already in the sidebar under Network.");
             cloudOpenBtn.IsVisible = true;
             cloudGetBtn.IsVisible = false;
         }
         else
         {
             cloudDot.Brush(Shape.FillProperty, "FaintBrush");
-            cloudStatus.Text = $"No {CloudName} sync folder found";
+            cloudStatus.Text = CloudT("No {CloudName} sync folder found");
             cloudDetail.Text = Proto == "gdrive"
-                ? "Add your Google account in GNOME Online Accounts or KDE's Online Accounts, or use a sync client such as Insync — Orbit picks up the folder automatically. Then press Check again."
-                : "Install the Dropbox app for Linux and sign in — Orbit picks up ~/Dropbox automatically. Then press Check again.";
+                ? Loc.T("Add your Google account in GNOME Online Accounts or KDE's Online Accounts, or use a sync client such as Insync — Orbit picks up the folder automatically. Then press Check again.")
+                : Loc.T("Install the Dropbox app for Linux and sign in — Orbit picks up ~/Dropbox automatically. Then press Check again.");
             cloudOpenBtn.IsVisible = false;
             cloudGetBtn.IsVisible = true;
-            cloudGetBtn.Content = Proto == "gdrive" ? "Ways to sync Google Drive" : Loc.T("Get Dropbox for Linux");
+            cloudGetBtn.Content = Proto == "gdrive" ? Loc.T("Ways to sync Google Drive") : Loc.T("Get Dropbox for Linux");
         }
 
         var rclone = CloudMount.FindRclone();
@@ -308,12 +311,12 @@ public sealed class ConnectDialog : OrbitWindow
         fuseGetBtn.IsVisible = !fuse;
         rcloneGetPanel.IsVisible = rclone == null || !fuse;
         rcloneStatus.Text = rclone != null && fuse
-            ? $"rclone and FUSE are installed. “Sign in & mount” opens {CloudName}'s sign-in page in your browser, then mounts it as a folder while Orbit runs."
-            : "Needs two free tools: rclone (connects to the cloud) and FUSE (makes it appear as a folder; install fuse3). " +
-              (rclone == null && !fuse ? "Neither is installed yet." : rclone == null ? "rclone isn't installed yet." : "FUSE isn't installed yet.");
+            ? CloudT("rclone and FUSE are installed. “Sign in & mount” opens {CloudName}'s sign-in page in your browser, then mounts it as a folder while Orbit runs.")
+            : Loc.T("Needs two free tools: rclone (connects to the cloud) and FUSE (makes it appear as a folder; install fuse3).") + " " +
+              Loc.T(rclone == null && !fuse ? "Neither is installed yet." : rclone == null ? "rclone isn't installed yet." : "FUSE isn't installed yet.");
         okBtn.Content = Loc.T("Sign in & mount");
         okBtn.IsEnabled = rclone != null && fuse;
-        ToolTip.SetTip(okBtn, okBtn.IsEnabled ? null : "Install rclone and FUSE first");
+        ToolTip.SetTip(okBtn, okBtn.IsEnabled ? null : Loc.T("Install rclone and FUSE first"));
     }
 
     void Ok()
@@ -375,11 +378,11 @@ public sealed class ConnectDialog : OrbitWindow
         int colon = host.LastIndexOf(':');
         if (colon > 0 && int.TryParse(host[(colon + 1)..], out var hp)) { port = hp; host = host[..colon]; }
 
-        if (host.Length == 0) { ShowError("Enter the server's name or IP address."); return; }
+        if (host.Length == 0) { ShowError(Loc.T("Enter the server's name or IP address.")); return; }
         var portText = (portBox.Text ?? "").Trim();
         if (portText.Length > 0 && (!int.TryParse(portText, out port) || port <= 0 || port > 65535))
         {
-            ShowError("The port must be a number between 1 and 65535.");
+            ShowError(Loc.T("The port must be a number between 1 and 65535."));
             return;
         }
         // Port 22 is SSH — SMB file sharing doesn't use it, so that's an SFTP server.
@@ -392,7 +395,7 @@ public sealed class ConnectDialog : OrbitWindow
         if (path.Length == 0 && extraPath != null) path = extraPath.Replace('\\', '/');
         if (proto == "smb" && path.Trim('/', '\\').Length == 0)
         {
-            ShowError("Enter the share name, e.g. \"public\" or \"media/movies\".");
+            ShowError(Loc.T("Enter the share name, e.g. \"public\" or \"media/movies\"."));
             return;
         }
 
