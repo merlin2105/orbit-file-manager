@@ -28,7 +28,6 @@ Alle Änderungen betreffen die Linux-Version (`linux/`); die Windows-Version ist
 - **F2 / Klick-zum-Umbenennen** für markierte Elemente, **Entfernen-Taste** legt in den Papierkorb
 - **Neues Orbit-Icon** und eigenes Icon-Pack (`~/.local/share/icons/merlin_new/`)
 - **Seitenleiste anpassbar**: Schriftgröße, Zeilenhöhe, Bereiche ein-/ausblenden, eigene Bereiche, Reihenfolge per Drag & Drop
-- **Favoriten-Pills** oben: die letzten 5 Orte als schnelle Pillen
 - **Dünne Trennlinie** zwischen Dateiliste und Statusleiste, **kompakter Zoom-Regler** in der Status-Pille
 
 ### Ansichten & Zoom
@@ -78,7 +77,6 @@ All changes are in the Linux version (`linux/`); the Windows app is untouched. L
 - **F2 / click-to-rename** for the selected item, **Delete key** moves to the recycle bin
 - **New Orbit icon** and a custom icon pack (`~/.local/share/icons/merlin_new/`)
 - **Adjustable sidebar**: font size, row height, show/hide sections, custom sections, drag-to-reorder
-- **Favourite pills** at the top: the last 5 places as quick pills
 - **Thin separator** above the status bar and a **compact zoom knob** in the status pill
 
 ### Views & zoom
