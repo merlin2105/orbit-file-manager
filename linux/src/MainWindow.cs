@@ -478,26 +478,7 @@ public partial class MainWindow : Window
         foreach (var p in S.Recent.Take(6))
             Recent.Add(new SideItem { Name = Display(p), Glyph = "", Path = p, Kind = "recent" });
         RecentBlock.IsVisible = Recent.Count > 0;
-        RebuildRecentBar();
         MarkActive();
-    }
-
-    /// <summary>The five most recent folders as small pills on the right of the command bar (quick context switch).</summary>
-    void RebuildRecentBar()
-    {
-        if (RecentBar == null) return;
-        RecentBar.Children.Clear();
-        foreach (var p in S.Recent)
-        {
-            if (RecentBar.Children.Count >= 5) break;
-            if (IsTag(p) || Archives.IsArc(p) || IsRemote(p) || Same(p, current?.Path)) continue;
-            if (!Directory.Exists(p)) continue;
-            var path = p;
-            var b = new Button { Classes = { "crumb" }, Content = Display(path), Tag = path };
-            ToolTip.SetTip(b, path);
-            b.Click += (_, _) => Navigate(path);
-            RecentBar.Children.Add(b);
-        }
     }
 
     void RebuildTags()

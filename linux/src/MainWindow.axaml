@@ -283,7 +283,6 @@
               <Border Classes="cmdSep"/>
               <Button x:Name="CmdMore" Classes="cmd cmdIcon" Content="&#xE712;" ToolTip.Tip="{local:Tr 'More options'}" Click="CmdMore_Click"/>
             </StackPanel>
-            <StackPanel x:Name="RecentBar" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="4"/>
             </Grid>
           </Border>
 
