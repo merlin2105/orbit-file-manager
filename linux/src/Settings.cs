@@ -83,6 +83,43 @@ public sealed class AppSettings
     /// <summary>Visible details columns besides the always-shown Name: date, type, size, perm, owner.</summary>
     public List<string> VisibleColumns { get; set; } = new() { "date", "type", "size" };
 
+    static string PendingRestore => Path.Combine(Dir, "settings-restore.json");
+    static readonly JsonSerializerOptions BackupJson = new() { WriteIndented = true };
+    sealed record SettingsBackup(string Format, int Version, AppSettings Settings);
+    const string BackupFormat = "Orbit.Linux.Settings";
+
+    internal static System.Threading.Tasks.Task ExportAsync(Stream stream) =>
+        JsonSerializer.SerializeAsync(stream, new SettingsBackup(BackupFormat, 1, Current), BackupJson);
+
+    internal static async System.Threading.Tasks.Task<AppSettings> ReadBackupAsync(Stream stream)
+    {
+        var backup = await JsonSerializer.DeserializeAsync<SettingsBackup>(stream);
+        if (backup?.Format != BackupFormat || backup.Version != 1 || backup.Settings == null)
+            throw new InvalidDataException(Loc.T("Invalid settings backup"));
+        backup.Settings.Normalize();
+        return backup.Settings;
+    }
+
+    internal static void StageRestore(AppSettings settings)
+    {
+        Directory.CreateDirectory(Dir);
+        var temporary = PendingRestore + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(settings, BackupJson));
+        File.Move(temporary, PendingRestore, true);
+    }
+
+    internal static void RestorePending()
+    {
+        try
+        {
+            if (!File.Exists(PendingRestore)) return;
+            if (File.Exists(FilePath)) File.Copy(FilePath, Path.Combine(Dir, "settings-before-import.json"), true);
+            File.Move(PendingRestore, FilePath, true);
+        }
+        catch (IOException ex) { LogError(ex); }
+        catch (UnauthorizedAccessException ex) { LogError(ex); }
+    }
+
     public static void Load()
     {
         try

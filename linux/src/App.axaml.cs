@@ -24,12 +24,6 @@ public partial class App : Application
                 (desktop.MainWindow as MainWindow)?.Toast("Something went wrong: " + a.Exception.Message);
             };
 
-            AppSettings.Load();
-            Loc.Use(AppSettings.Current.Language);
-            Themes.Apply(AppSettings.Current.Theme, AppSettings.Current.Translucent ? AppSettings.Current.Transparency : 0);
-            MainWindow.ApplySidebarMetrics(AppSettings.Current.SidebarFontSize, AppSettings.Current.SidebarRowHeight);
-            IconService.Init();
-
             // orbit [folder or file]            — open there (a file is selected in its folder)
             // orbit --preview <file or folder>  — open there and show the quick preview
             string start = null, preview = null;
@@ -64,6 +58,13 @@ public partial class App : Application
                 // another Orbit is already running (maybe hidden in the background): it opens a new window
                 Environment.Exit(0);
             }
+            if (!oneShot) AppSettings.RestorePending();
+            AppSettings.Load();
+            Loc.Use(AppSettings.Current.Language);
+            Themes.Apply(AppSettings.Current.Theme, AppSettings.Current.Translucent ? AppSettings.Current.Transparency : 0);
+            MainWindow.ApplySidebarMetrics(AppSettings.Current.SidebarFontSize, AppSettings.Current.SidebarRowHeight);
+            IconService.Init();
+
             var w = new MainWindow(preview ?? start, preview);
             desktop.MainWindow = w;
             desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;

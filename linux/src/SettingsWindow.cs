@@ -18,6 +18,43 @@ namespace Orbit;
 /// <summary>Settings: Appearance, Icons, General, Network, Shortcuts, About. Every change applies at once.</summary>
 public sealed class SettingsWindow : OrbitWindow
 {
+    async System.Threading.Tasks.Task TransferSettingsAsync(bool importing)
+    {
+        var title = Loc.T(importing ? "Import settings" : "Export settings");
+        var type = new FilePickerFileType("JSON") { Patterns = new[] { "*.json" } };
+        try
+        {
+            if (importing)
+            {
+                var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                { Title = title, FileTypeFilter = new[] { type } });
+                if (files.Count == 0) return;
+                await using var stream = await files[0].OpenReadAsync();
+                var settings = await AppSettings.ReadBackupAsync(stream);
+                if (!await Dialog.Ask(this, title,
+                    Loc.T("Replace all Orbit settings on next restart? Orbit keeps a copy of the previous settings."),
+                    title, Loc.T("Cancel"), warning: true, yesIsDefault: false)) return;
+                AppSettings.StageRestore(settings);
+                await Dialog.Info(this, title, Loc.T("Restart Orbit to apply the imported settings."));
+                return;
+            }
+
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            { Title = title, SuggestedFileName = "orbit-settings.json", DefaultExtension = "json", FileTypeChoices = new[] { type } });
+            if (file == null) return;
+            await using (var stream = await file.OpenWriteAsync())
+            {
+                if (stream.CanSeek) stream.SetLength(0);
+                await AppSettings.ExportAsync(stream);
+            }
+            await Dialog.Info(this, title, Loc.T("Settings exported."));
+        }
+        catch (Exception ex)
+        {
+            await Dialog.Info(this, title, ex.Message, warning: true);
+        }
+    }
+
     readonly MainWindow main;
     static AppSettings S => AppSettings.Current;
 
@@ -406,6 +443,15 @@ public sealed class SettingsWindow : OrbitWindow
         restore.Click += (_, _) => { S.RestoreTabs = restore.IsChecked == true; main.SaveSettingsSoon(); };
         p.Children.Add(Ui.SettingRow(Loc.T("Reopen my tabs at startup"), Loc.T("Otherwise Orbit starts in your Home folder."), restore));
 
+        p.Children.Add(Ui.H2(Loc.T("Settings backup")));
+        var export = Ui.Dlg(Loc.T("Export settings"));
+        export.Click += async (_, _) => await TransferSettingsAsync(false);
+        var import = Ui.Dlg(Loc.T("Import settings"));
+        import.Click += async (_, _) => await TransferSettingsAsync(true);
+        p.Children.Add(Ui.SettingRow(Loc.T("Settings and saved servers"),
+            Loc.T("Includes sidebar, tabs and server settings. Passwords, tokens and key files stay outside the backup."),
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { export, import } }));
+
         p.Children.Add(Ui.H2(Loc.T("System")));
         var defFm = Ui.Check(null, SystemIntegration.IsDefault());
         defFm.Click += async (_, _) =>
@@ -734,6 +780,7 @@ public sealed class SettingsWindow : OrbitWindow
         var ut = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         ut.Children.Add(updateTitle);
         ut.Children.Add(updateText);
+        ut.Children.Add(Ui.Sub(Loc.T("Source: Orbit Linux fork")));
         udock.Children.Add(ut);
         p.Children.Add(Ui.Row(udock));
         updateBtn.Click += async (_, _) =>
@@ -753,7 +800,7 @@ public sealed class SettingsWindow : OrbitWindow
             else updateBtn.Content = Loc.T("Check again");
         };
 
-        p.Children.Add(Ui.H2(Loc.T("Project")));
+        p.Children.Add(Ui.H2(Loc.T("Our fork")));
         var links = new WrapPanel();
         Button Link(string glyph, string label, Action click)
         {
@@ -770,21 +817,21 @@ public sealed class SettingsWindow : OrbitWindow
         if (AppInfo.HasRepo)
         {
             Link("", Loc.T("GitHub repository"), () => AppInfo.OpenUrl(AppInfo.RepoUrl));
-            Link("", "Report a bug", () => AppInfo.OpenUrl(AppInfo.RepoUrl.TrimEnd('/') + "/issues/new"));
+            Link("", Loc.T("Report a bug"), () => AppInfo.OpenUrl(AppInfo.RepoUrl.TrimEnd('/') + "/issues/new"));
         }
-        if (AppInfo.CoffeeUrl.Length > 0)
-        {
-            var coffee = Link(null, "☕  Buy me a coffee", () => AppInfo.OpenUrl(AppInfo.CoffeeUrl));
-            coffee.Background = new SolidColorBrush(Color.Parse("#FFDD00"));
-            coffee.BorderBrush = new SolidColorBrush(Color.Parse("#FFDD00"));
-            coffee.Foreground = new SolidColorBrush(Color.Parse("#1B1B1B"));
-            coffee.FontWeight = FontWeight.SemiBold;
-        }
-        Link(null, "Open settings folder", () =>
+        Link(null, Loc.T("Open settings folder"), () =>
         {
             Directory.CreateDirectory(AppSettings.Dir);
             try { Shell.OpenInFileManager(AppSettings.Dir); } catch { }
         });
+        p.Children.Add(links);
+
+        p.Children.Add(Ui.H2(Loc.T("Original project")));
+        p.Children.Add(Ui.Sub(Loc.T("Based on Orbit by danny19862025 (MIT).")));
+        links = new WrapPanel();
+        Link("", Loc.T("Original repository"), () => AppInfo.OpenUrl(AppInfo.OriginalRepoUrl));
+        if (AppInfo.CoffeeUrl.Length > 0)
+            Link(null, Loc.T("Support the original author"), () => AppInfo.OpenUrl(AppInfo.CoffeeUrl));
         p.Children.Add(links);
 
         p.Children.Add(Ui.H2(Loc.T("Credits")));
