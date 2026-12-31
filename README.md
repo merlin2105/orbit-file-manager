@@ -59,6 +59,7 @@ Alle Änderungen betreffen die Linux-Version (`linux/`); die Windows-Version ist
 
 ### System-Integration (Linux)
 - **Orbit als Datei-Dialog**: Über `xdg-desktop-portal` beantwortet Orbit die Datei-Auswahl (Öffnen/Speichern) von Browsern und anderen Apps — „Upload a photo…“ in GitHub & Co. öffnet damit ein Orbit-Fenster (mit Titel-Banner, Öffnen/Abbrechen, Enter/Doppelklick wählt eine Datei; Esc bricht ab) statt des KDE-Dialogs. Wird von `install.sh --default` eingerichtet (Portal-Backend `org.freedesktop.impl.portal.desktop.orbit`, D-Bus-aktiviert).
+- **Schalter in den Einstellungen** (Allgemein › System › *Orbit als Standard-Dateimanager*): richtet in einem Rutsch Ordner-Zuordnung (`inode/directory`), Portal-Dateidialog, „Im Ordner anzeigen“ (FileManager1) und die D-Bus-Aktivierung ein — ausschalten gibt alles wieder an Dolphin zurück (inkl. Neustart des Portals).
 
 ### Technik (Linux)
 - Läuft **nativ auf Wayland** (Avalonia.Wayland) mit automatischem X11-Fallback — dadurch korrekte Drag-&-Drop-Cursor unter KWin (XWayland zeigt dort systembedingt das 🚫-Symbol). `ORBIT_USE_X11=1` erzwingt den XWayland-Backend wieder
@@ -108,6 +109,7 @@ All changes are in the Linux version (`linux/`); the Windows app is untouched. L
 
 ### System integration (Linux)
 - **Orbit as the file dialog**: through `xdg-desktop-portal`, Orbit answers the open/save file chooser of browsers and other apps — "Upload a photo…" on GitHub & co. opens an Orbit window (title banner, Open/Cancel, Enter or double-click picks a file, Esc cancels) instead of the KDE dialog. Installed by `install.sh --default` (portal backend `org.freedesktop.impl.portal.desktop.orbit`, D-Bus activated).
+- **Switch in Settings** (General › System › *Orbit as the default file manager*): sets up the folder handler (`inode/directory`), the portal file dialog, "Show in folder" (FileManager1) and D-Bus activation in one go — turning it off hands all of it back to Dolphin (including a portal restart).
 
 ### Technical (Linux)
 - Runs **natively on Wayland** (Avalonia.Wayland) with automatic X11 fallback — this gives correct drag-and-drop cursors under KWin (XWayland always shows the system no-drop glyph there). `ORBIT_USE_X11=1` forces the XWayland backend again

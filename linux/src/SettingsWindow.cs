@@ -406,6 +406,23 @@ public sealed class SettingsWindow : OrbitWindow
         restore.Click += (_, _) => { S.RestoreTabs = restore.IsChecked == true; main.SaveSettingsSoon(); };
         p.Children.Add(Ui.SettingRow(Loc.T("Reopen my tabs at startup"), Loc.T("Otherwise Orbit starts in your Home folder."), restore));
 
+        p.Children.Add(Ui.H2(Loc.T("System")));
+        var defFm = Ui.Check(null, SystemIntegration.IsDefault());
+        defFm.Click += async (_, _) =>
+        {
+            bool want = defFm.IsChecked == true;
+            defFm.IsEnabled = false;
+            var res = await System.Threading.Tasks.Task.Run(() => main.SetDefaultFileManager(want));
+            bool now = SystemIntegration.IsDefault();
+            defFm.IsChecked = now;
+            defFm.IsEnabled = true;
+            main.Toast(!res.ok
+                ? Loc.T("Couldn't change the default file manager") + (string.IsNullOrEmpty(res.error) ? "" : ": " + res.error)
+                : Loc.T(now ? "Orbit is now the default file manager" : "Dolphin is the default file manager again"));
+        };
+        p.Children.Add(Ui.SettingRow(Loc.T("Orbit as the default file manager"),
+            Loc.T("Makes Orbit the app for folders, the open/save dialogs of browsers and other apps (xdg-desktop-portal) and “Show in folder”. Turn it off to give all of that back to Dolphin."), defFm));
+
         p.Children.Add(Ui.H2(Loc.T("Drag & drop")));
         p.Children.Add(SliderSetting(Loc.T("Open a folder while hovering"), 0.5, 6, 0.25, S.SpringDelaySeconds, " s", v => main.SetSpringDelay(v)));
         p.Children.Add(Ui.Sub(Loc.T("How long the pointer must stay on a folder during a drag before it opens (spring-loading) — in the file list, the sidebar and on tabs.")));

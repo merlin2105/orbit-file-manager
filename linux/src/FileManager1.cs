@@ -52,6 +52,14 @@ static class FileManager1
 {
     static DBusConnection keepAlive;
 
+    /// <summary>Gives the org.freedesktop.FileManager1 name away again (Dolphin's daemon can take it over).</summary>
+    public static void Stop()
+    {
+        var c = keepAlive;
+        keepAlive = null;
+        try { c?.Dispose(); } catch { }
+    }
+
     /// <summary>Registers the service on the session bus; takes the name over from Dolphin's daemon if needed.</summary>
     public static void Start(Action<string[]> show)
     {

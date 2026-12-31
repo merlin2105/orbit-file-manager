@@ -535,6 +535,12 @@ public static class Loc
         ["Install mpv to play audio here"] = "Bitte mpv installieren, um Audio in Orbit abzuspielen",
         ["Previous track"] = "Vorheriges Lied",
         ["Save"] = "Speichern",
+        ["System"] = "System",
+        ["Orbit as the default file manager"] = "Orbit als Standard-Dateimanager",
+        ["Makes Orbit the app for folders, the open/save dialogs of browsers and other apps (xdg-desktop-portal) and “Show in folder”. Turn it off to give all of that back to Dolphin."] = "Legt Orbit als App für Ordner fest, als Öffnen-/Speichern-Dialog von Browsern und anderen Apps (xdg-desktop-portal) und für „Im Ordner anzeigen“. Ausschalten gibt alles wieder an Dolphin zurück.",
+        ["Orbit is now the default file manager"] = "Orbit ist jetzt der Standard-Dateimanager",
+        ["Dolphin is the default file manager again"] = "Dolphin ist wieder der Standard-Dateimanager",
+        ["Couldn't change the default file manager"] = "Standard-Dateimanager konnte nicht geändert werden",
     };
 }
 

@@ -175,6 +175,16 @@ public partial class MainWindow
                             Log($"  hovertileplay {(on ? "on" : "off")}");
                             break;
                         }
+                    case "defaultfm":
+                        {
+                            if (arg == "on" || arg == "off")
+                            {
+                                var r = SetDefaultFileManager(arg == "on");
+                                Log($"  defaultfm {arg} ok={r.ok} err={r.error}");
+                            }
+                            Log($"  defaultfm state={SystemIntegration.IsDefault()}");
+                            break;
+                        }
                     case "aprev":
                         AudioPlayer.Previous();
                         Log("  aprev");

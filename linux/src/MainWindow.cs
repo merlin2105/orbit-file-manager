@@ -1302,6 +1302,30 @@ public partial class MainWindow : Window
     // =====================================================================
     List<FileItem> Selected() => ActiveList.SelectedItems?.Cast<FileItem>().Where(f => !f.IsGroupHeader).ToList() ?? new List<FileItem>();
 
+    /// <summary>Settings switch: hand the file-manager role (folders, portal dialogs, "Show in folder") to Orbit or give it back to Dolphin.</summary>
+    internal (bool ok, string error) SetDefaultFileManager(bool on)
+    {
+        if (on)
+        {
+            var r = SystemIntegration.Enable();
+            if (r.ok) FileManager1.Start(ShowUris);
+            return r;
+        }
+        FileManager1.Stop();
+        var d = SystemIntegration.Disable();
+        try
+        {
+            if (File.Exists("/usr/bin/dolphin"))
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo("/usr/bin/dolphin") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+                psi.ArgumentList.Add("--daemon");
+                System.Diagnostics.Process.Start(psi);
+            }
+        }
+        catch { }
+        return d;
+    }
+
     async void OpenItems(List<FileItem> sel, bool newTab = false)
     {
         if (sel.Count == 0) return;
