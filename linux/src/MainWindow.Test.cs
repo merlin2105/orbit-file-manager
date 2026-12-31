@@ -185,6 +185,19 @@ public partial class MainWindow
                             Log($"  defaultfm state={SystemIntegration.IsDefault()}");
                             break;
                         }
+                    case "keysmbtest":
+                        {
+                            try
+                            {
+                                var lines = File.ReadAllLines(Path.Combine(Xdg.Home, ".smbcredentials-syno"));
+                                string u = lines.FirstOrDefault(l => l.StartsWith("username="))?.Substring(9) ?? "merlin2105";
+                                string pw = lines.FirstOrDefault(l => l.StartsWith("password="))?.Substring(9) ?? "";
+                                bool ok = Keyring.StoreSmbPasswordNow(u, "syno.local", pw).GetAwaiter().GetResult();
+                                Log($"  keysmbtest stored={ok} user={u}");
+                            }
+                            catch (Exception ex) { Log("  keysmbtest FAIL " + ex.Message); }
+                            break;
+                        }
                     case "aprev":
                         AudioPlayer.Previous();
                         Log("  aprev");

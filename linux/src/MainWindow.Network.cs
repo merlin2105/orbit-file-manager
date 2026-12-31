@@ -158,7 +158,13 @@ public partial class MainWindow
         for (int attempt = 0; attempt < 4; attempt++)
         {
             var (path, err) = await NetMount.Connect(uri, user, password);
-            if (path != null) return path;
+            if (path != null)
+            {
+                // remember a working SMB login in the keyring so gio mounts it silently next time
+                if (!string.IsNullOrEmpty(password) && uri.StartsWith("smb://", StringComparison.OrdinalIgnoreCase))
+                    Keyring.StoreSmbPassword(string.IsNullOrEmpty(user) ? Environment.UserName : user, host, password);
+                return path;
+            }
             if (err != "")
             {
                 // A common mix-up: the machine has no SMB sharing at all, but it does run SSH. Offer to switch.
