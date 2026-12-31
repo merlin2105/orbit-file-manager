@@ -808,6 +808,7 @@ public partial class MainWindow : Window
 
     async void LoadCurrent(string select = null, bool keepSelection = false)
     {
+        ClearFolderComparison();
         if (current == null) return;
         int ver = ++loadVersion;
         string path = current.Path;

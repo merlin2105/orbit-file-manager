@@ -13,10 +13,12 @@ namespace Orbit;
 /// </summary>
 public static class LocalSearch
 {
-    public static (List<SearchHit> hits, int scanned) Run(string root, string query, string kind, int limit, CancellationToken ct)
+    public static (List<SearchHit> hits, int scanned) Run(string root, string query, string kind, int limit, CancellationToken ct) => Run(root, query, kind, limit, ct, null);
+
+    internal static (List<SearchHit> hits, int scanned) Run(string root, string query, string kind, int limit, CancellationToken ct, SearchFilters filters)
     {
         var tokens = query.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (tokens.Length == 0 || string.IsNullOrEmpty(root)) return (new List<SearchHit>(), 0);
+        if ((tokens.Length == 0 && filters == null) || string.IsNullOrEmpty(root)) return (new List<SearchHit>(), 0);
         var hits = new List<SearchHit>();
         int scanned = 0;
         var opts = new EnumerationOptions
@@ -44,15 +46,16 @@ public static class LocalSearch
                 {
                     if ((++scanned & 1023) == 0) ct.ThrowIfCancellationRequested();
                     bool want = kind == "folders" ? isDir : kind == "files" ? !isDir : true;
-                    if (want)
+                    if (want && (filters == null || filters.MatchesName(name, isDir)))
                     {
                         string lower = name.ToLowerInvariant();
-                        if (tokens.All(t => lower.Contains(t)))
+                        var path = Path.Combine(dir, name);
+                        if (tokens.All(t => lower.Contains(t)) && (filters == null || filters.MatchesMetadata(path)))
                         {
                             int score = 0;
                             foreach (var t in tokens) score += 100 + (lower.StartsWith(t, StringComparison.Ordinal) ? 60 : 0);
                             score -= depth * 4 + name.Length / 4;
-                            hits.Add(new SearchHit { Path = dir == "/" ? "/" + name : dir + "/" + name, Name = name, IsDir = isDir, Score = score });
+                            hits.Add(new SearchHit { Path = path, Name = name, IsDir = isDir, Score = score });
                         }
                     }
                     if (isDir && !link && !name.StartsWith(".Trash-", StringComparison.Ordinal))

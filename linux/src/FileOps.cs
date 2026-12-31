@@ -153,7 +153,7 @@ public static class FileOps
     sealed class Job
     {
         public string Verb;
-        public long TotalBytes, DoneBytes;
+        public long TotalBytes, DoneBytes, CopiedBytes;
         public int DoneFiles;
         public volatile bool Measured;
         public string Current;
@@ -168,7 +168,7 @@ public static class FileOps
     {
         if (src.Count == 0 || dest == null) return;
         var job = new Job { Verb = verb, Owner = owner, Policy = renameOnCollision ? Conflict.KeepBoth : Conflict.Ask };
-        var activity = (owner as MainWindow)?.BeginFileActivity(verb);
+        var activity = (owner as MainWindow)?.BeginFileActivity(verb, $"{string.Join("\n", src.Take(3))}{(src.Count > 3 ? "\n…" : "")}\n→ {dest}");
         ProgressWindow win = null;
         var showTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         showTimer.Tick += (_, _) =>
@@ -178,13 +178,25 @@ public static class FileOps
             win.Show(owner);
             win.Update(job.DoneBytes, job.TotalBytes, job.Current);
         };
+        var sample = System.Diagnostics.Stopwatch.StartNew();
+        long lastCopiedBytes = 0;
+        string speed = null;
         var tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         tick.Tick += (_, _) =>
         {
             long doneBytes = Interlocked.Read(ref job.DoneBytes);
             long totalBytes = job.Measured ? job.TotalBytes : 0;
-            win?.Update(doneBytes, totalBytes, job.Current);
-            activity?.Report(totalBytes > 0 ? Math.Clamp(100.0 * doneBytes / totalBytes, 0, 100) : null);
+            if (sample.ElapsedMilliseconds >= 1000)
+            {
+                long copiedBytes = Interlocked.Read(ref job.CopiedBytes);
+                speed = copiedBytes > 0
+                    ? Fmt.Size((long)((copiedBytes - lastCopiedBytes) / sample.Elapsed.TotalSeconds)) + "/s"
+                    : null;
+                lastCopiedBytes = copiedBytes;
+                sample.Restart();
+            }
+            win?.Update(doneBytes, totalBytes, job.Current, speed);
+            activity?.Report(totalBytes > 0 ? Math.Clamp(100.0 * doneBytes / totalBytes, 0, 100) : null, speed);
         };
         job.HideProgress = () => { showTimer.Stop(); win?.Close(); win = null; };
         job.ShowProgressSoon = showTimer.Start;
@@ -233,7 +245,8 @@ public static class FileOps
                 showTimer.Stop();
                 tick.Stop();
                 win?.Close();
-                activity?.Dispose();
+                activity?.Finish(job.Errors.Count > 0 ? $"{Loc.T("Failed")} · {job.Errors[0]}"
+                    : job.Cts.IsCancellationRequested ? Loc.T("Cancelled") : Loc.T("Completed"));
             });
             if (job.Errors.Count > 0)
                 Failed?.Invoke(job.Errors.Count == 1 ? $"Couldn't {(move ? "move" : "copy")}: {job.Errors[0]}" : $"{job.Errors.Count} items couldn't be {(move ? "moved" : "copied")}: {job.Errors[0]}");
@@ -335,6 +348,7 @@ public static class FileOps
                         if (ct.IsCancellationRequested) break;
                         o.Write(buf, 0, n);
                         Interlocked.Add(ref job.DoneBytes, n);
+                        Interlocked.Add(ref job.CopiedBytes, n);
                     }
                 }
                 if (ct.IsCancellationRequested) { try { File.Delete(tmp); } catch { } ct.ThrowIfCancellationRequested(); }
@@ -439,10 +453,11 @@ public sealed class ProgressWindow : OrbitWindow
         SetBody(stack);
     }
 
-    public void Update(long done, long total, string current)
+    public void Update(long done, long total, string current, string speed = null)
     {
         bar.Value = total > 0 ? Math.Min(1, (double)done / total) : 0;
         bar.IsIndeterminate = total == 0;
-        detail.Text = (total > 0 ? $"{Fmt.Size(done)} of {Fmt.Size(total)}" : "Preparing…") + (string.IsNullOrEmpty(current) ? "" : "  ·  " + current);
+        detail.Text = (total > 0 ? $"{Fmt.Size(done)} of {Fmt.Size(total)}" : "Preparing…") + (speed == null ? "" : "  ·  " + speed)
+            + (string.IsNullOrEmpty(current) ? "" : "  ·  " + current);
     }
 }

@@ -15,7 +15,9 @@ public static class AppInfo
 {
     // ── Fill these in ─────────────────────────────────────────────────────
     /// <summary>Your GitHub repository, e.g. "https://github.com/your-name/orbit". Used for the repo button, bug reports and update checks.</summary>
-    public const string RepoUrl = "https://github.com/danny19862025/orbit-file-manager";
+    public static string RepoUrl => OperatingSystem.IsLinux()
+        ? "https://github.com/merlin2105/orbit-file-manager"
+        : "https://github.com/danny19862025/orbit-file-manager";
     /// <summary>Your Buy Me a Coffee page, e.g. "https://buymeacoffee.com/your-name".</summary>
     public const string CoffeeUrl = "https://buymeacoffee.com/danny1986";
     // ──────────────────────────────────────────────────────────────────────

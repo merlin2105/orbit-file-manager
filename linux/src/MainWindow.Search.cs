@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Input;
@@ -22,6 +24,50 @@ public partial class MainWindow
     DispatcherTimer findDebounce;
     DateTime lastFindRun;
     bool findHooked;
+    SearchFilters findFilters;
+
+    void ApplyFindFilters_Click(object sender, RoutedEventArgs e)
+    {
+        var extensions = (FindExtensions.Text ?? "").Split(new[] { ' ', ',', ';', '\t' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(ext => "." + ext.TrimStart('*', '.'))
+            .Where(ext => ext.Length > 1)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!TrySize(FindMinimum.Text, out var minimum) || !TrySize(FindMaximum.Text, out var maximum) || minimum > maximum
+            || (!string.IsNullOrWhiteSpace(FindDays.Text) &&
+                (!int.TryParse(FindDays.Text, out var days) || days < 1 || days > 365000)))
+        {
+            FindFilterError.Text = Loc.T("Enter valid filter values");
+            return;
+        }
+
+        FindFilterError.Text = "";
+        DateTime? since = int.TryParse(FindDays.Text, out var parsedDays) ? DateTime.UtcNow.AddDays(-parsedDays) : null;
+        findFilters = extensions.Count == 0 && minimum == null && maximum == null && since == null
+            ? null : new SearchFilters(extensions, minimum, maximum, since);
+        FindFilterButton.Header = Loc.T(findFilters == null ? "Search filters" : "Search filters active");
+        if (findFilters != null && findKind == "folders")
+        {
+            FindFiles.IsChecked = true;
+            findKind = "files";
+        }
+        RunFind();
+    }
+
+    void ClearFindFilters_Click(object sender, RoutedEventArgs e)
+    {
+        FindExtensions.Text = FindMinimum.Text = FindMaximum.Text = FindDays.Text = "";
+        ApplyFindFilters_Click(sender, e);
+    }
+
+    static bool TrySize(string text, out long? bytes)
+    {
+        bytes = null;
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite,
+            CultureInfo.GetCultureInfo(Loc.Language), out var size) || size < 0 || size > long.MaxValue / 1048576m) return false;
+        bytes = (long)(size * 1048576m);
+        return true;
+    }
 
     void FindEverywhere_Click(object sender, RoutedEventArgs e) => OpenFind();
 
@@ -37,7 +83,7 @@ public partial class MainWindow
         SearchOverlay.IsVisible = true;
         UpdateFindStatus();
         Dispatcher.UIThread.Post(() => { FindBox.Focus(); FindBox.SelectAll(); }, DispatcherPriority.Input);
-        if ((FindBox.Text ?? "").Trim().Length > 0) RunFind();
+        if ((FindBox.Text ?? "").Trim().Length > 0 || findFilters != null) RunFind();
         else ShowFindHint();
     }
 
@@ -100,8 +146,10 @@ public partial class MainWindow
     async void RunFind()
     {
         var query = FindBox.Text ?? "";
-        if (query.Trim().Length == 0) { ShowFindHint(); return; }
         findCts?.Cancel();
+        if (!findOpen) return;
+        var filters = findFilters;
+        if (query.Trim().Length == 0 && filters == null) { ShowFindHint(); return; }
         var cts = new CancellationTokenSource();
         findCts = cts;
         var ct = cts.Token;
@@ -125,8 +173,8 @@ public partial class MainWindow
         try
         {
             (hits, searched) = here
-                ? await Task.Run(() => LocalSearch.Run(root, query, kind, 80, ct), ct)
-                : await Task.Run(() => FuzzySearch.Run(query, kind, 80, ct), ct);
+                ? await Task.Run(() => LocalSearch.Run(root, query, kind, 80, ct, filters), ct)
+                : await Task.Run(() => FuzzySearch.Run(query, kind, 80, ct, filters), ct);
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex) { AppSettings.LogError(ex); return; }
@@ -140,7 +188,7 @@ public partial class MainWindow
         FindCount.Text = FormatCount(searched) + " items";
         if (hits.Count == 0)
         {
-            FindEmpty.Text = here
+            FindEmpty.Text = filters != null && (here || SearchService.Current != null) ? Loc.T("No files match the filters") : here
                 ? $"Nothing matches “{query.Trim()}” in {Display(root)} or its subfolders."
                 : SearchService.Current == null
                     ? Loc.T("Building the index for the first time — results will appear as your drives are scanned.")
@@ -212,7 +260,7 @@ public partial class MainWindow
     {
         UpdateFindStatus();
         // keep results fresh while the first index is still being built
-        if (findOpen && SearchService.Indexing && (FindBox.Text ?? "").Trim().Length > 0 && (DateTime.UtcNow - lastFindRun).TotalSeconds > 1.5)
+        if (findOpen && (SearchService.Indexing || findFilters != null) && ((FindBox.Text ?? "").Trim().Length > 0 || findFilters != null) && (DateTime.UtcNow - lastFindRun).TotalSeconds > 1.5)
             RunFind();
     }
 

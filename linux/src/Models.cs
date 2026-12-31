@@ -47,7 +47,16 @@ public sealed class FileItem : ObservableObject
     string editName;
     List<string> tags = new();
 
-    public string Name { get => name; set { name = value; OnChanged(); OnChanged(nameof(Tip)); } }
+    public string Name { get => name; set { name = value; OnChanged(); OnChanged(nameof(Tip)); OnChanged(nameof(ComparedName)); } }
+    string comparison;
+    public string ComparedName => comparison == null ? Name : $"{Name}  ·  {comparison}";
+    internal void SetComparison(string value)
+    {
+        if (comparison == value) return;
+        comparison = value;
+        OnChanged(nameof(ComparedName));
+    }
+
     public string FullPath { get; set; }
     public bool IsDir { get; private set; }
     public long Size { get; private set; }

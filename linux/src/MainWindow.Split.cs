@@ -70,6 +70,7 @@ public partial class MainWindow
 
     void CloseSplit()
     {
+        ClearFolderComparison();
         splitPath = null;
         StopSplitWatcher();
         SplitList.ItemsSource = null;
@@ -133,6 +134,7 @@ public partial class MainWindow
     // ---------- loading ----------
     async void LoadSplit(string select = null)
     {
+        ClearFolderComparison();
         if (!SplitOpen) return;
         int ver = ++splitVersion;
         var path = splitPath;

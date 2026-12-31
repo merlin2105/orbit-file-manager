@@ -214,8 +214,19 @@ public partial class MainWindow
             if (!await Dialog.Ask(this, Loc.T("Empty Trash"), Loc.T("Permanently delete all items in the Trash? This can't be undone."),
                     Loc.T("Empty Trash"), Loc.T("Cancel"), warning: true, yesIsDefault: false)) return;
             List<string> errors;
-            using (BeginFileActivity(Loc.T("Emptying Trash…")))
-                errors = await Task.Run(RecycleBin.Empty);
+            using (var activity = BeginFileActivity(Loc.T("Emptying Trash…")))
+            {
+                try
+                {
+                    errors = await Task.Run(RecycleBin.Empty);
+                    activity.Finish(errors.Count == 0 ? Loc.T("Completed") : $"{Loc.T("Failed")} · {errors[0]}");
+                }
+                catch (Exception ex)
+                {
+                    errors = new List<string> { ex.Message };
+                    activity.Finish($"{Loc.T("Failed")} · {ex.Message}");
+                }
+            }
             RefreshDrives();
             if (errors.Count > 0) Toast($"{errors.Count} item(s) couldn't be deleted: {errors[0]}");
             else Toast(Loc.T("The Trash is empty"));

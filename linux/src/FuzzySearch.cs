@@ -85,12 +85,14 @@ public static class FuzzySearch
 {
     const int Candidates = 400;
 
-    public static (List<SearchHit> hits, int searched) Run(string query, string kind, int limit, CancellationToken ct)
+    public static (List<SearchHit> hits, int searched) Run(string query, string kind, int limit, CancellationToken ct) => Run(query, kind, limit, ct, null);
+
+    internal static (List<SearchHit> hits, int searched) Run(string query, string kind, int limit, CancellationToken ct, SearchFilters filters)
     {
         var tokens = query.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries)
                           .Select(t => t.Replace('\\', '/')).ToArray();
         var idx = SearchService.Current;
-        if (tokens.Length == 0) return (new List<SearchHit>(), idx?.Count ?? 0);
+        if (tokens.Length == 0 && filters == null) return (new List<SearchHit>(), idx?.Count ?? 0);
 
         var pool = new List<(int score, int index, string path)>();
         int searched = 0;
@@ -112,8 +114,9 @@ public static class FuzzySearch
                     if (kind == "folders" && !dir) continue;
                     if (kind == "files" && dir) continue;
                     var name = SearchIndex.NameAt(chunks, i);
-                    int s = ScoreEntry(name, tokens, chunks, i);
-                    if (s <= 0) continue;
+                    if (filters != null && !filters.MatchesName(name.ToString(), dir)) continue;
+                    int s = tokens.Length == 0 ? 1 : ScoreEntry(name, tokens, chunks, i);
+                    if (s <= 0 || (filters != null && !filters.MatchesMetadata(idx.PathOf(i)))) continue;
                     if ((flags & SearchIndex.FlagHidden) != 0) s -= 150;
                     if (heap.Count < Candidates) heap.Enqueue(i, s);
                     else if (s > PeekPriority(heap)) { heap.Dequeue(); heap.Enqueue(i, s); }
@@ -134,12 +137,14 @@ public static class FuzzySearch
         // things created since the index was built
         foreach (var kv in SearchService.Added)
         {
+            ct.ThrowIfCancellationRequested();
             if (kind == "folders" && !kv.Value) continue;
             if (kind == "files" && kv.Value) continue;
             var name = System.IO.Path.GetFileName(kv.Key);
-            int s = 0;
+            if (filters != null && !filters.MatchesName(name, kv.Value)) continue;
+            int s = tokens.Length == 0 ? 1 : 0;
             foreach (var t in tokens) { int ts = ScoreToken(name, t); if (ts <= 0) { s = 0; break; } s += ts; }
-            if (s > 0) pool.Add((s, -1, kv.Key));
+            if (s > 0 && (filters == null || filters.MatchesMetadata(kv.Key))) pool.Add((s, -1, kv.Key));
             searched++;
         }
 
