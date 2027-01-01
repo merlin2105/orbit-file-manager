@@ -154,7 +154,7 @@
                 <TextBlock Text="{TemplateBinding Tag}" FontSize="11" FontWeight="Normal"
                            Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"/>
               </Border>
-              <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
+              <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
             </DockPanel>
           </Border>
         </ControlTemplate>
@@ -186,7 +186,7 @@
     <Style Selector="Button.side:pointerover"><Setter Property="Background" Value="{DynamicResource HoverBg}"/></Style>
     <Style Selector="Button.side.active">
       <Setter Property="Background" Value="{DynamicResource SelectedBg}"/>
-      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentGradientBrush}"/>
     </Style>
     <Style Selector="Button.tileplay">
       <Setter Property="FontFamily" Value="{StaticResource IconFont}"/>
@@ -369,7 +369,7 @@
         <ControlTemplate>
           <Grid>
             <Border Background="{DynamicResource TrackBrush}" CornerRadius="2"/>
-            <Border Name="PART_Indicator" Background="{DynamicResource AccentBrush}" CornerRadius="2" HorizontalAlignment="Left"/>
+            <Border Name="PART_Indicator" Background="{DynamicResource AccentGradientBrush}" CornerRadius="2" HorizontalAlignment="Left"/>
           </Grid>
         </ControlTemplate>
       </Setter>
@@ -478,7 +478,7 @@
           <Border Name="Bd" Background="{TemplateBinding Background}" CornerRadius="7" Padding="10,8">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}" FontSize="15" Width="26" VerticalAlignment="Center"/>
-              <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
+              <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
             </StackPanel>
           </Border>
         </ControlTemplate>

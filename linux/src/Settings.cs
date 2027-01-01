@@ -57,7 +57,7 @@ public sealed class AppSettings
     public double SidebarWidth { get; set; } = 250;
     public bool SidebarCollapsed { get; set; }
     public Dictionary<string, bool> Sections { get; set; } = new();
-    public string Theme { get; set; } = "Catppuccin Mocha";
+    public string Theme { get; set; } = "Merlin Dark";
     public bool Translucent { get; set; }
     /// <summary>How see-through the window is when Translucent is on, 5–90 %.</summary>
     public int Transparency { get; set; } = 15;

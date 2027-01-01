@@ -53,7 +53,7 @@ public sealed class MiniSlider : Border
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left
         };
         track.Bind(Border.BackgroundProperty, track.GetResourceObservable("LineBrush"));
-        fill.Bind(Border.BackgroundProperty, fill.GetResourceObservable("AccentBrush"));
+        fill.Bind(Border.BackgroundProperty, fill.GetResourceObservable("AccentGradientBrush"));
         knob.Bind(Border.BackgroundProperty, knob.GetResourceObservable("AccentBrush"));
         root.Children.Add(track);
         root.Children.Add(fill);

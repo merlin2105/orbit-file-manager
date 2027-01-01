@@ -16,15 +16,25 @@ public sealed record ThemeDef(
     string Name, string Description, bool IsLight,
     string Base, string Mantle, string Crust,
     string Surface0, string Surface1, string Surface2,
-    string Text, string Subtext, string Accent, string Lavender);
+    string Text, string Subtext, string Accent, string Lavender,
+    string AccentMid = null, string AccentEnd = null);
 
 public static class Themes
 {
     public static readonly (string Title, ThemeDef[] Items)[] Groups =
     {
+        ("Merlin", new ThemeDef[]
+        {
+            new("Merlin Dark", "Twilight slate, cyan & violet (default)", false,
+                "#1F2430", "#1C212B", "#171B24", "#242936", "#2F3545", "#3E4555", "#E6ECFF", "#9AA7C4", "#38BDF8", "#C084FC",
+                "#818CF8", "#C084FC"),
+            new("Merlin Light", "Frosted aurora pearl, indigo & sky", true,
+                "#F3F6FC", "#E8EEF8", "#D7E0F0", "#DCE4F3", "#C4D0E6", "#9EB0CF", "#151B2E", "#526283", "#0284C7", "#7C3AED",
+                "#4F46E5", "#9333EA"),
+        }),
         ("Community favourites", new ThemeDef[]
         {
-            new("Catppuccin Mocha", "Warm pastel dark (default)", false,
+            new("Catppuccin Mocha", "Warm pastel dark", false,
                 "#1E1E2E", "#181825", "#11111B", "#313244", "#45475A", "#585B70", "#CDD6F4", "#A6ADC8", "#CBA6F7", "#B4BEFE"),
             new("Catppuccin Latte", "Soft cream light", true,
                 "#EFF1F5", "#E6E9EF", "#DCE0E8", "#CCD0DA", "#BCC0CC", "#ACB0BE", "#4C4F69", "#6C6F85", "#8839EF", "#7287FD"),
@@ -118,6 +128,18 @@ public static class Themes
         if (app == null) return;
         var res = app.Resources;
         foreach (var kv in tokens) res[kv.Key] = new SolidColorBrush(kv.Value);
+        if (t.AccentMid != null && t.AccentEnd != null)
+        {
+            var grad = Gradient(C(t.Accent), C(t.AccentMid), C(t.AccentEnd));
+            res["AccentGradientBrush"] = grad;
+            res["SectionBrush"] = grad;
+            res["SelBorderBrush"] = Gradient(WithA(C(t.Accent), 0xD8), WithA(C(t.AccentMid), 0xD8), WithA(C(t.AccentEnd), 0xD8));
+            res["HoverBorderBrush"] = Gradient(WithA(C(t.Accent), 0x58), WithA(C(t.AccentMid), 0x58), WithA(C(t.AccentEnd), 0x58));
+        }
+        else
+        {
+            res["AccentGradientBrush"] = new SolidColorBrush(accent);
+        }
         // Fluent's own controls (sliders, text selection, progress) pick up the theme's accent too
         res["SystemAccentColor"] = accent;
         res["SystemAccentColorLight1"] = Mix(accent, Colors.White, 0.15);
@@ -148,5 +170,22 @@ public static class Themes
     public static IBrush Brush(string key) =>
         Application.Current?.Resources.TryGetResource(key, null, out var v) == true && v is IBrush b ? b : Brushes.Gray;
 
-    public static Color ColorOf(string key) => Brush(key) is ISolidColorBrush s ? s.Color : Colors.Gray;
+    static LinearGradientBrush Gradient(Color c1, Color c2, Color c3) => new()
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(1, 0.25, RelativeUnit.Relative),
+        GradientStops =
+        {
+            new GradientStop(c1, 0.0),
+            new GradientStop(c2, 0.52),
+            new GradientStop(c3, 1.0),
+        }
+    };
+
+    public static Color ColorOf(string key) => Brush(key) switch
+    {
+        ISolidColorBrush s => s.Color,
+        IGradientBrush g when g.GradientStops.Count > 0 => g.GradientStops[0].Color,
+        _ => Colors.Gray
+    };
 }

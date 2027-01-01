@@ -158,7 +158,7 @@ public partial class MainWindow
             Grid.SetColumn(percent, 1);
             header.Children.Add(percent);
             bar = new ProgressBar { Height = 4, CornerRadius = new CornerRadius(2), IsIndeterminate = true }
-                .Brush(ProgressBar.ForegroundProperty, "AccentBrush")
+                .Brush(ProgressBar.ForegroundProperty, "AccentGradientBrush")
                 .Brush(ProgressBar.BackgroundProperty, "TrackBrush");
             row = new StackPanel { Spacing = 5, Children = { header, bar } };
             owner.FileActivityRows.Children.Add(row);
@@ -205,7 +205,7 @@ public partial class MainWindow
                     IsIndeterminate = !progress.HasValue,
                     Value = Math.Clamp(progress ?? 0, 0, 100),
                 }
-                .Brush(ProgressBar.ForegroundProperty, "AccentBrush")
+                .Brush(ProgressBar.ForegroundProperty, "AccentGradientBrush")
                 .Brush(ProgressBar.BackgroundProperty, "TrackBrush");
                 body.Children.Add(cardBar);
             }

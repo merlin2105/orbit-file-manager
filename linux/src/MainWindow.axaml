@@ -208,7 +208,7 @@
                           <TextBlock Classes="tabText" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="13"/>
                           <Button Classes="icon small tabClose" Grid.Column="1" Content="&#xE711;" Margin="8,0,0,0" Click="TabClose_Click" Tag="{Binding}"/>
                         </Grid>
-                        <Border Classes="underline" Height="2" VerticalAlignment="Bottom" Background="{DynamicResource AccentBrush}" CornerRadius="1" Margin="4,0"/>
+                        <Border Classes="underline" Height="2" VerticalAlignment="Bottom" Background="{DynamicResource AccentGradientBrush}" CornerRadius="1" Margin="4,0"/>
                       </Grid>
                     </Border>
                   </DataTemplate>
