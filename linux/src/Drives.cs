@@ -102,6 +102,21 @@ public static class Drives
         m.StartsWith("/opt") || m == "/swap" || m.StartsWith("/.snapshots") || m.Contains("/.snapshots") ||
         (m.StartsWith("/run/") && !m.StartsWith("/run/media/")) || m.StartsWith("/var/lib/docker") || m.StartsWith("/recovery");
 
+    /// <summary>True for rclone mount points managed by Orbit's Network section.</summary>
+    public static bool IsOrbitRcloneMount(string m)
+    {
+        if (string.IsNullOrEmpty(m)) return false;
+        var root = Path.Combine(Xdg.Data, "Orbit", "mounts") + Path.DirectorySeparatorChar;
+        if (m.StartsWith(root, StringComparison.Ordinal)) return true;
+        var trimmed = m.TrimEnd(Path.DirectorySeparatorChar);
+        var leaf = Path.GetFileName(trimmed);
+        var parent = Path.GetDirectoryName(trimmed);
+        var grand = Path.GetDirectoryName(parent);
+        return leaf.StartsWith("remote-", StringComparison.Ordinal)
+            && string.Equals(Path.GetFileName(parent), "mounts", StringComparison.Ordinal)
+            && string.Equals(Path.GetFileName(grand), "Orbit", StringComparison.Ordinal);
+    }
+
     /// <summary>/dev/sdX1 → "My Stick", from /dev/disk/by-label.</summary>
     static Dictionary<string, string> Labels()
     {

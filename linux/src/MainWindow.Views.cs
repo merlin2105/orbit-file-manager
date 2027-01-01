@@ -305,7 +305,7 @@ public partial class MainWindow
         }
         var keep = new HashSet<string>(TreeList.SelectedItems.Cast<FileItem>().Select(f => f.FullPath), StringComparer.Ordinal);
         var rows = new List<FileItem>();
-        foreach (var f in view)
+        foreach (var f in Sorted(items.Where(FilterItem), allowCollapse: false))
             if (!f.IsGroupHeader) AddTreeRow(rows, f, 0);
         treeRows = new ObservableCollection<FileItem>(rows);
         TreeList.ItemsSource = treeRows;

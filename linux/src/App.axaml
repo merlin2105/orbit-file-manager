@@ -82,6 +82,20 @@
     <Style Selector="Button.icon:pointerover"><Setter Property="Background" Value="{DynamicResource HoverBg}"/></Style>
     <Style Selector="Button.icon:pressed"><Setter Property="Background" Value="{DynamicResource SelectedBg}"/></Style>
     <Style Selector="Button.icon:disabled"><Setter Property="Opacity" Value="0.3"/></Style>
+    <Style Selector="Button.grouphead">
+      <Setter Property="Template" Value="{StaticResource FlatButton}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="6,4"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.grouphead:pointerover"><Setter Property="Background" Value="{DynamicResource HoverBg}"/></Style>
+    <Style Selector="Button.grouphead:pressed"><Setter Property="Background" Value="{DynamicResource SelectedBg}"/></Style>
     <Style Selector="Button.small">
       <Setter Property="Width" Value="22"/>
       <Setter Property="Height" Value="22"/>
@@ -131,6 +145,39 @@
     <Style Selector="ToggleButton.icon:checked">
       <Setter Property="Background" Value="{DynamicResource SelectedBg}"/>
       <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+
+    <!-- compact filter toggle pill in Ctrl+K search -->
+    <Style Selector="ToggleButton.filterpill">
+      <Setter Property="Template" Value="{StaticResource FlatToggle}"/>
+      <Setter Property="Background" Value="{DynamicResource PanelBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="9"/>
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Padding" Value="11,0"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="FontWeight" Value="Medium"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="ToggleButton.filterpill:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HoverBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <Style Selector="ToggleButton.filterpill:checked">
+      <Setter Property="Background" Value="{DynamicResource SelectedBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource HoverBorderBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+    <Style Selector="ToggleButton.filterpill.active">
+      <Setter Property="Background" Value="{DynamicResource SelectedBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+    </Style>
+    <Style Selector="ToggleButton.filterpill:checked TextBlock.fchev">
+      <Setter Property="RenderTransform" Value="rotate(180deg)"/>
     </Style>
 
     <!-- sidebar section header ("Places ˅") -->
@@ -446,6 +493,20 @@
     </Style>
     <Style Selector="ListBox.plain ListBoxItem:pointerover /template/ Border#Bd"><Setter Property="Background" Value="Transparent"/></Style>
     <Style Selector="ListBox.plain ListBoxItem:selected /template/ Border#Bd"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/></Style>
+    <Style Selector="ListBox.flat ListBoxItem.grouphead">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Margin" Value="0,2"/>
+    </Style>
+    <Style Selector="ListBox.flat ListBoxItem.grouphead:pointerover /template/ Border#Bd">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="ListBox.flat ListBoxItem.grouphead:selected /template/ Border#Bd">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
 
     <!-- segmented choice -->
     <Style Selector="RadioButton.seg">

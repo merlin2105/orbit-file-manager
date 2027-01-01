@@ -33,7 +33,7 @@ public static class Grouping
     public static bool IsRecentAdded(FileItem f, DateTime cutoff) =>
         !f.IsGroupHeader && !f.IsRemote && !f.IsRecycled && !f.InArchive && f.Added >= cutoff && f.Added.Year >= 1970;
 
-    public static List<FileItem> Apply(List<FileItem> sorted, string groupBy, string sortBy, bool sortDesc, bool allowRecent = false, DateTime? now = null)
+    public static List<FileItem> Apply(List<FileItem> sorted, string groupBy, string sortBy, bool sortDesc, bool allowRecent = false, DateTime? now = null, ISet<string> collapsedGroups = null)
     {
         if (sorted.Count == 0) return sorted;
 
@@ -64,12 +64,14 @@ public static class Grouping
         if (!Active(groupBy))
         {
             if (recent == null) return sorted;
-            var plain = new List<FileItem>(sorted.Count + 2) { FileItem.GroupHeader(RecentAddedTitle()) };
-            plain.AddRange(recent);
+            bool recentCollapsed = collapsedGroups?.Contains("recent") == true;
+            var plain = new List<FileItem>(sorted.Count + 2) { FileItem.GroupHeader(RecentAddedTitle(), "recent", recent.Count, recentCollapsed) };
+            if (!recentCollapsed) plain.AddRange(recent);
             if (rest.Count > 0)
             {
-                plain.Add(FileItem.GroupHeader(Loc.T("Other")));
-                plain.AddRange(rest);
+                bool otherCollapsed = collapsedGroups?.Contains("other") == true;
+                plain.Add(FileItem.GroupHeader(Loc.T("Other"), "other", rest.Count, otherCollapsed));
+                if (!otherCollapsed) plain.AddRange(rest);
             }
             return plain;
         }
@@ -77,8 +79,9 @@ public static class Grouping
         var result = new List<FileItem>(sorted.Count + 10);
         if (recent != null)
         {
-            result.Add(FileItem.GroupHeader(RecentAddedTitle()));
-            result.AddRange(recent);
+            bool recentCollapsed = collapsedGroups?.Contains("recent") == true;
+            result.Add(FileItem.GroupHeader(RecentAddedTitle(), "recent", recent.Count, recentCollapsed));
+            if (!recentCollapsed) result.AddRange(recent);
         }
         if (rest.Count == 0) return result;
 
@@ -121,8 +124,10 @@ public static class Grouping
 
         foreach (var b in ordered)
         {
-            result.Add(FileItem.GroupHeader(Loc.T(b.Title)));
-            result.AddRange(b.Items);
+            string gKey = $"{mode}:{b.Title}";
+            bool collapsed = collapsedGroups?.Contains(gKey) == true;
+            result.Add(FileItem.GroupHeader(Loc.T(b.Title), gKey, b.Items.Count, collapsed));
+            if (!collapsed) result.AddRange(b.Items);
         }
         return result;
     }

@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -32,8 +34,12 @@ public partial class MainWindow
     string previewLocalPath;
     CancellationTokenSource previewCts;
     DispatcherTimer mediaTimer;
-    bool seeking, mediaPlaying, seekFromCode;
-    MpvPlayer player;
+    bool mediaPlaying, seekFromCode;
+    IMediaPreviewPlayer player;
+    WriteableBitmap videoBitmap;
+    byte[] videoFrameBuf;
+    readonly object videoFrameLock = new();
+    int videoFramePosted;
 
     static readonly HashSet<string> TextExts = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -59,7 +65,11 @@ public partial class MainWindow
     {
         PvSeek.PropertyChanged += (_, e) =>
         {
-            if (e.Property == Slider.ValueProperty && !seekFromCode && player != null) player.Seek(PvSeek.Value);
+            if (e.Property == Slider.ValueProperty && !seekFromCode && player != null)
+            {
+                player.Seek(PvSeek.Value);
+                PvTime.Text = $"{FormatTime(TimeSpan.FromSeconds(PvSeek.Value))} / {FormatTime(TimeSpan.FromSeconds(player.State.dur))}";
+            }
         };
     }
 
@@ -129,8 +139,9 @@ public partial class MainWindow
         PvListBox.ItemsSource = null;
         PvInfoImage.Source = null;
         PvPoster.Source = null;
+        PvVideo.Source = null;
         PvNote.Text = "";
-        foreach (var el in new Control[] { PvImage, PvText, PvMediaHost, PvPages, PvList, PvInfo, PvMediaBar, PvAudioGlyph, PvPoster })
+        foreach (var el in new Control[] { PvImage, PvText, PvMediaHost, PvPages, PvList, PvInfo, PvMediaBar, PvAudioGlyph, PvPoster, PvVideo })
             el.IsVisible = false;
         PvLoading.IsVisible = true;
     }
@@ -282,54 +293,157 @@ public partial class MainWindow
         Show(PvText);
     }
 
-    // ---------- video / audio (mpv, embedded into the preview) ----------
+    // ---------- video (ffmpeg frame pipe + mpv audio / stopwatch clock) & audio (mpv) ----------
     async Task PreviewMedia(string path, bool audio, CancellationToken ct)
     {
         var mpv = IconService.Which("mpv");
-        // a poster frame first, so there's something to see right away
-        if (!audio)
+        mediaTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (_, _) => UpdateMediaTime());
+
+        if (audio)
         {
-            var poster = await Task.Run(() => IconServiceThumb(path, 1280), ct);
-            if (ct.IsCancellationRequested) return;
-            if (poster != null) { PvPoster.Source = poster; PvPoster.IsVisible = true; }
-        }
-        PvAudioGlyph.IsVisible = audio;
-        Show(PvMediaHost);
-        if (mpv == null)
-        {
-            PvNote.Text = Loc.T("Install mpv to play videos and music right here — or press Open to use your player");
-            if (audio) PvAudioGlyph.IsVisible = true;
+            PvAudioGlyph.IsVisible = true;
+            Show(PvMediaHost);
+            if (mpv == null)
+            {
+                PvNote.Text = Loc.T("Install mpv to play videos and music right here — or press Open to use your player");
+                return;
+            }
+            PvMediaBar.IsVisible = true;
+            seekFromCode = true; PvSeek.Value = 0; PvSeek.Maximum = 1; seekFromCode = false;
+            PvTime.Text = "";
+            var ap = new MpvPlayer(mpv);
+            player = ap;
+            ap.Start(path, audio: true);
+            mediaPlaying = true;
+            PvPlayBtn.Content = "\ue769"; // pause
+            mediaTimer.Start();
+            bool metaShown = false;
+            ap.Info += (_, _, dur) => Dispatcher.UIThread.Post(() =>
+            {
+                if (!ReferenceEquals(player, ap) || metaShown) return;
+                metaShown = true;
+                if (dur > 0)
+                {
+                    PvSeek.Maximum = Math.Max(1, dur);
+                    PvMeta.Text += "  ·  " + FormatTime(TimeSpan.FromSeconds(dur));
+                    PvTime.Text = $"0:00 / {FormatTime(TimeSpan.FromSeconds(dur))}";
+                }
+            });
+            ap.Failed += () => Dispatcher.UIThread.Post(async () =>
+            {
+                if (!ReferenceEquals(player, ap) || previewItem == null) return;
+                StopMedia();
+                await PreviewFallback(previewItem, previewLocalPath ?? previewItem.FullPath, previewCts?.Token ?? default,
+                    "This format can't be played here. Press Open to use your media player.");
+            });
             return;
         }
-        mediaTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => UpdateMediaTime());
+
+        // Video: native Wayland-safe playback via ffmpeg raw BGRA frames rendered into an Avalonia WriteableBitmap.
+        // Audio (when present) is played by mpv --vid=no, which also acts as the master clock.
+        var ffmpeg = Converter.FindFfmpeg();
+        var ffprobe = IconService.Which("ffprobe");
+        if (ffmpeg == null || ffprobe == null)
+        {
+            if (ffmpeg != null)
+            {
+                var poster = await Task.Run(() => IconServiceThumb(path, 1280), ct);
+                if (ct.IsCancellationRequested) return;
+                if (poster != null) { PvPoster.Source = poster; PvPoster.IsVisible = true; }
+            }
+            Show(PvMediaHost);
+            PvNote.Text = Loc.T("Install ffmpeg to play videos right here — or press Open to use your player");
+            return;
+        }
+
+        var info = await Task.Run(() => ProbeMedia(path, ffprobe), ct);
+        if (ct.IsCancellationRequested) return;
+        if (info == null)
+        {
+            await PreviewFallback(previewItem, path, ct, "This format can't be played here. Press Open to use your media player.");
+            return;
+        }
+        if (!info.HasVideo)
+        {
+            if (info.HasAudio) { await PreviewMedia(path, audio: true, ct); return; }
+            await PreviewFallback(previewItem, path, ct, "This format can't be played here. Press Open to use your media player.");
+            return;
+        }
+
+        Show(PvMediaHost);
         PvMediaBar.IsVisible = true;
-        seekFromCode = true; PvSeek.Value = 0; seekFromCode = false;
-        PvTime.Text = "";
-        var host = new MpvHost();
-        PvMedia.Content = audio ? null : host;
-        player = new MpvPlayer(mpv);
-        var p = player;
-        if (audio) p.Start(path, null, audio: true);
-        else host.HandleReady += wid => { if (ReferenceEquals(player, p)) { p.Start(path, wid, audio: false); PvPoster.IsVisible = false; } };
-        mediaPlaying = true;
-        PvPlayBtn.Content = ""; // pause
-        mediaTimer.Start();
-        bool metaShown = false;
-        p.Info += (w, h, dur) => Dispatcher.UIThread.Post(() =>
+        if (info.Width > 0 && info.Height > 0) PvMeta.Text += $"  ·  {info.Width} × {info.Height}";
+        if (info.Duration > 0) PvMeta.Text += "  ·  " + FormatTime(TimeSpan.FromSeconds(info.Duration));
+        seekFromCode = true;
+        PvSeek.Maximum = Math.Max(1, info.Duration > 0 ? info.Duration : 1);
+        PvSeek.Value = 0;
+        seekFromCode = false;
+        PvTime.Text = $"0:00 / {FormatTime(TimeSpan.FromSeconds(Math.Max(0, info.Duration)))}";
+
+        var bmp = new WriteableBitmap(
+            new PixelSize(info.OutWidth, info.OutHeight),
+            new Vector(96, 96),
+            PixelFormat.Bgra8888,
+            AlphaFormat.Opaque);
+        var frameLen = info.OutWidth * info.OutHeight * 4;
+        lock (videoFrameLock)
         {
-            if (!ReferenceEquals(player, p) || metaShown) return;
-            metaShown = true;
-            if (dur > 0) PvSeek.Maximum = Math.Max(1, dur);
-            if (w > 0) PvMeta.Text += $"  ·  {w} × {h}";
-            if (dur > 0) PvMeta.Text += "  ·  " + FormatTime(TimeSpan.FromSeconds(dur));
+            videoBitmap = bmp;
+            videoFrameBuf = new byte[frameLen];
+            videoFramePosted = 0;
+        }
+        PvVideo.Source = bmp;
+        PvVideo.IsVisible = true;
+        PvPoster.IsVisible = false;
+
+        VideoPreviewPlayer vp = null;
+        vp = new VideoPreviewPlayer(ffmpeg, mpv, path, info, frame =>
+        {
+            if (!ReferenceEquals(player, vp)) return;
+            lock (videoFrameLock)
+            {
+                if (!ReferenceEquals(videoBitmap, bmp) || videoFrameBuf == null || frame.Length != videoFrameBuf.Length) return;
+                Buffer.BlockCopy(frame, 0, videoFrameBuf, 0, frame.Length);
+                if (Interlocked.Exchange(ref videoFramePosted, 1) != 0) return;
+            }
+            Dispatcher.UIThread.Post(() =>
+            {
+                byte[] snap = null;
+                lock (videoFrameLock)
+                {
+                    Interlocked.Exchange(ref videoFramePosted, 0);
+                    if (!ReferenceEquals(player, vp) || !ReferenceEquals(videoBitmap, bmp) || videoFrameBuf == null) return;
+                    snap = videoFrameBuf;
+                    using (var fb = bmp.Lock())
+                    {
+                        if (fb.RowBytes == info.OutWidth * 4)
+                            Marshal.Copy(snap, 0, fb.Address, snap.Length);
+                        else
+                        {
+                            int srcStride = info.OutWidth * 4;
+                            for (int y = 0; y < info.OutHeight; y++)
+                                Marshal.Copy(snap, y * srcStride, fb.Address + y * fb.RowBytes, srcStride);
+                        }
+                    }
+                }
+                PvPoster.IsVisible = false;
+                PvVideo.InvalidateVisual();
+            }, DispatcherPriority.Render);
         });
-        p.Failed += () => Dispatcher.UIThread.Post(async () =>
+        player = vp;
+        vp.Failed += () => Dispatcher.UIThread.Post(async () =>
         {
-            if (!ReferenceEquals(player, p) || previewItem == null) return;
+            if (!ReferenceEquals(player, vp) || previewItem == null) return;
             StopMedia();
             await PreviewFallback(previewItem, previewLocalPath ?? previewItem.FullPath, previewCts?.Token ?? default,
                 "This format can't be played here. Press Open to use your media player.");
         });
+        if (info.HasAudio && mpv == null)
+            PvNote.Text = Loc.T("Install mpv to hear audio in video previews");
+        vp.Start();
+        mediaPlaying = true;
+        PvPlayBtn.Content = "\ue769"; // pause
+        mediaTimer.Start();
     }
 
     static IImage IconServiceThumb(string path, int px)
@@ -344,12 +458,91 @@ public partial class MainWindow
         return null;
     }
 
+    static MediaInfo ProbeMedia(string path, string ffprobe)
+    {
+        var bytes = IconService.RunBytes(ffprobe, new[]
+        {
+            "-v", "error",
+            "-show_entries", "format=duration:stream=codec_type,width,height,r_frame_rate,avg_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=rotate",
+            "-of", "json",
+            path
+        }, 10000);
+        if (bytes == null || bytes.Length == 0) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(bytes);
+            var root = doc.RootElement;
+            double dur = 0;
+            if (root.TryGetProperty("format", out var fmt) && fmt.TryGetProperty("duration", out var dEl))
+                double.TryParse(dEl.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out dur);
+
+            bool hasVideo = false, hasAudio = false;
+            int w = 0, h = 0, rotation = 0;
+            double fps = 24;
+            if (root.TryGetProperty("streams", out var streams) && streams.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var st in streams.EnumerateArray())
+                {
+                    var type = st.TryGetProperty("codec_type", out var ctEl) ? ctEl.GetString() : null;
+                    if (type == "audio") { hasAudio = true; continue; }
+                    if (type != "video" || hasVideo) continue;
+                    if (st.TryGetProperty("disposition", out var disp) && disp.TryGetProperty("attached_pic", out var ap) && ap.ValueKind == JsonValueKind.Number && ap.GetInt32() == 1)
+                        continue;
+                    int sw = st.TryGetProperty("width", out var wEl) && wEl.ValueKind == JsonValueKind.Number ? wEl.GetInt32() : 0;
+                    int sh = st.TryGetProperty("height", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt32() : 0;
+                    if (sw <= 0 || sh <= 0) continue;
+                    hasVideo = true;
+                    w = sw;
+                    h = sh;
+                    if (st.TryGetProperty("side_data_list", out var sdl) && sdl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var sd in sdl.EnumerateArray())
+                            if (sd.TryGetProperty("rotation", out var rotEl) && rotEl.ValueKind == JsonValueKind.Number)
+                                rotation = (int)Math.Round(rotEl.GetDouble());
+                    }
+                    if (rotation == 0 && st.TryGetProperty("tags", out var tags) && tags.TryGetProperty("rotate", out var rTag))
+                        int.TryParse(rTag.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out rotation);
+                    double parsedFps = 0;
+                    if (st.TryGetProperty("avg_frame_rate", out var avg)) parsedFps = ParseRate(avg.GetString());
+                    if (parsedFps <= 0 && st.TryGetProperty("r_frame_rate", out var rf)) parsedFps = ParseRate(rf.GetString());
+                    if (parsedFps > 0) fps = Math.Clamp(parsedFps, 10, 30);
+                }
+            }
+            if (!hasVideo && !hasAudio) return null;
+            if (Math.Abs(rotation) % 180 == 90) (w, h) = (h, w);
+
+            const int MaxSide = 960;
+            int outW = 0, outH = 0;
+            if (hasVideo)
+            {
+                double scale = Math.Min(1.0, (double)MaxSide / Math.Max(w, h));
+                outW = Math.Max(2, ((int)Math.Round(w * scale)) & ~1);
+                outH = Math.Max(2, ((int)Math.Round(h * scale)) & ~1);
+            }
+            return new MediaInfo(hasVideo, hasAudio, w, h, outW, outH, Math.Max(0, dur), fps);
+        }
+        catch { return null; }
+    }
+
+    static double ParseRate(string s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return 0;
+        var parts = s.Split('/');
+        if (parts.Length == 2
+            && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var num)
+            && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var den)
+            && den > 0)
+            return num / den;
+        return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+    }
+
     void PvPlay_Click(object sender, RoutedEventArgs e)
     {
         if (player == null) return;
         player.TogglePause();
-        mediaPlaying = !mediaPlaying;
-        PvPlayBtn.Content = mediaPlaying ? "" : "";
+        var (_, _, paused, ended) = player.State;
+        mediaPlaying = !paused && !ended;
+        PvPlayBtn.Content = mediaPlaying ? "\ue769" : "\ue768";
     }
 
     void UpdateMediaTime()
@@ -358,11 +551,11 @@ public partial class MainWindow
         var (pos, dur, paused, ended) = player.State;
         if (dur > 0 && Math.Abs(PvSeek.Maximum - dur) > 0.5) PvSeek.Maximum = dur;
         seekFromCode = true;
-        PvSeek.Value = Math.Min(PvSeek.Maximum, pos);
+        PvSeek.Value = Math.Clamp(pos, PvSeek.Minimum, PvSeek.Maximum);
         seekFromCode = false;
-        PvTime.Text = $"{FormatTime(TimeSpan.FromSeconds(pos))} / {FormatTime(TimeSpan.FromSeconds(dur))}";
+        PvTime.Text = $"{FormatTime(TimeSpan.FromSeconds(Math.Max(0, pos)))} / {FormatTime(TimeSpan.FromSeconds(Math.Max(0, dur)))}";
         mediaPlaying = !paused && !ended;
-        PvPlayBtn.Content = mediaPlaying ? "" : "";
+        PvPlayBtn.Content = mediaPlaying ? "\ue769" : "\ue768";
     }
 
     static string FormatTime(TimeSpan t) => t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
@@ -371,9 +564,20 @@ public partial class MainWindow
     {
         mediaTimer?.Stop();
         mediaPlaying = false;
-        try { player?.Dispose(); } catch { }
+        var p = player;
         player = null;
-        PvMedia.Content = null;
+        WriteableBitmap oldBmp;
+        lock (videoFrameLock)
+        {
+            oldBmp = videoBitmap;
+            videoBitmap = null;
+            videoFrameBuf = null;
+            videoFramePosted = 0;
+        }
+        PvVideo.Source = null;
+        PvVideo.IsVisible = false;
+        try { p?.Dispose(); } catch { }
+        try { oldBmp?.Dispose(); } catch { }
     }
 
     // ---------- PDF (poppler's pdftoppm) ----------
@@ -496,28 +700,340 @@ public partial class MainWindow
     }
 }
 
-/// <summary>An empty native window inside the preview that mpv draws the video into (X11).</summary>
-public sealed class MpvHost : NativeControlHost
-{
-    public event Action<long> HandleReady;
+sealed record MediaInfo(bool HasVideo, bool HasAudio, int Width, int Height, int OutWidth, int OutHeight, double Duration, double Fps);
 
-    protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
+interface IMediaPreviewPlayer : IDisposable
+{
+    (double pos, double dur, bool paused, bool ended) State { get; }
+    void TogglePause();
+    void Seek(double seconds);
+    event Action Failed;
+}
+
+/// <summary>
+/// Plays video inside the Avalonia preview on both Wayland and X11 by piping raw BGRA frames from ffmpeg
+/// into a reusable WriteableBitmap. When an audio stream exists and mpv is available, mpv plays audio only
+/// (--vid=no) and acts as master clock; silent videos use a Stopwatch clock.
+/// </summary>
+public sealed class VideoPreviewPlayer : IMediaPreviewPlayer
+{
+    readonly string ffmpegExe, mpvExe, file;
+    readonly MediaInfo info;
+    readonly Action<byte[]> onFrame;
+    readonly object clockLock = new();
+    readonly ManualResetEventSlim wake = new(false);
+    readonly Stopwatch wall = new();
+    MpvPlayer audioClock;
+    Process ffmpegProc;
+    volatile bool disposed;
+    volatile bool paused;
+    volatile bool ended;
+    volatile bool audioFailed;
+    int seekVersion;
+    double seekTarget;
+    double clockBase;
+    long ignoreAudioUntilMs;
+    public event Action Failed;
+
+    internal VideoPreviewPlayer(string ffmpegExe, string mpvExe, string file, MediaInfo info, Action<byte[]> onFrame)
     {
-        var h = base.CreateNativeControlCore(parent);
-        var id = (long)h.Handle;
-        Dispatcher.UIThread.Post(() => HandleReady?.Invoke(id), DispatcherPriority.Background);
-        return h;
+        this.ffmpegExe = ffmpegExe;
+        this.mpvExe = mpvExe;
+        this.file = file;
+        this.info = info;
+        this.onFrame = onFrame;
+    }
+
+    public (double pos, double dur, bool paused, bool ended) State => (CurrentPos(), info.Duration, paused, ended);
+
+    double CurrentPos()
+    {
+        double p;
+        var ac = audioClock;
+        if (ac != null && ac.Connected && !audioFailed && Environment.TickCount64 >= Interlocked.Read(ref ignoreAudioUntilMs))
+        {
+            p = ac.State.pos;
+        }
+        else
+        {
+            lock (clockLock)
+            {
+                p = paused || ended ? clockBase : clockBase + wall.Elapsed.TotalSeconds;
+            }
+        }
+        if (info.Duration > 0) p = Math.Clamp(p, 0, info.Duration);
+        else if (p < 0) p = 0;
+        return p;
+    }
+
+    void SetClock(double pos, bool running)
+    {
+        lock (clockLock)
+        {
+            clockBase = info.Duration > 0 ? Math.Clamp(pos, 0, info.Duration) : Math.Max(0, pos);
+            wall.Reset();
+            if (running) wall.Start();
+        }
+    }
+
+    public void Start()
+    {
+        SetClock(0, running: true);
+        if (info.HasAudio && mpvExe != null)
+        {
+            var ac = new MpvPlayer(mpvExe);
+            ac.Failed += () =>
+            {
+                audioFailed = true;
+                var cur = CurrentPos();
+                SetClock(cur, running: !paused && !ended);
+            };
+            audioClock = ac;
+            ac.Start(file, audio: true);
+        }
+        new Thread(PumpLoop) { IsBackground = true, Name = "video-preview-ffmpeg" }.Start();
+    }
+
+    void PumpLoop()
+    {
+        int frameBytes = info.OutWidth * info.OutHeight * 4;
+        var buf = new byte[frameBytes];
+        double startPos = 0;
+        int mySeekVer = 0;
+        bool anyFrameEver = false;
+
+        while (!disposed)
+        {
+            int curVer = Volatile.Read(ref seekVersion);
+            if (curVer != mySeekVer)
+            {
+                // Coalesce rapid slider drags so ffmpeg is only restarted for the settled position.
+                while (Volatile.Read(ref seekVersion) != mySeekVer && !disposed)
+                {
+                    mySeekVer = Volatile.Read(ref seekVersion);
+                    Thread.Sleep(25);
+                }
+                if (disposed) break;
+                lock (clockLock) startPos = seekTarget;
+                var ac = audioClock;
+                if (ac != null && !audioFailed)
+                {
+                    Interlocked.Exchange(ref ignoreAudioUntilMs, Environment.TickCount64 + 400);
+                    ac.SeekExact(startPos);
+                    if (!paused && !ended) ac.SetPaused(false);
+                }
+                SetClock(startPos, running: !paused && !ended);
+            }
+
+            Process proc = StartFfmpeg(startPos);
+            if (proc == null)
+            {
+                if (!anyFrameEver && !disposed) Failed?.Invoke();
+                return;
+            }
+            lock (clockLock) ffmpegProc = proc;
+
+            bool gotFrame = false;
+            bool seekInterrupted = false;
+            long frameIdx = 0;
+            double lastFrameTime = startPos;
+
+            try
+            {
+                var stdout = proc.StandardOutput.BaseStream;
+                while (!disposed)
+                {
+                    if (Volatile.Read(ref seekVersion) != mySeekVer) { seekInterrupted = true; break; }
+
+                    int read = 0;
+                    while (read < frameBytes && !disposed)
+                    {
+                        if (Volatile.Read(ref seekVersion) != mySeekVer) { seekInterrupted = true; break; }
+                        int n = stdout.Read(buf, read, frameBytes - read);
+                        if (n <= 0) break;
+                        read += n;
+                    }
+                    if (seekInterrupted || disposed) break;
+                    if (read < frameBytes) break;
+
+                    gotFrame = true;
+                    anyFrameEver = true;
+                    double frameTime = startPos + frameIdx / info.Fps;
+                    lastFrameTime = frameTime;
+
+                    if (frameIdx == 0)
+                    {
+                        // Show frame 0 right away so opening or seeking gives instant feedback.
+                        onFrame(buf);
+                        if (Volatile.Read(ref seekVersion) == mySeekVer && !paused && !ended && audioClock?.Connected != true)
+                            SetClock(startPos, running: true);
+                    }
+                    else
+                    {
+                        double lateLimit = 2.0 / info.Fps;
+                        while (!disposed && Volatile.Read(ref seekVersion) == mySeekVer)
+                        {
+                            if (paused)
+                            {
+                                wake.Wait(30);
+                                wake.Reset();
+                                continue;
+                            }
+                            double now = CurrentPos();
+                            double waitSec = frameTime - now;
+                            if (waitSec <= 0.005)
+                            {
+                                if (waitSec >= -lateLimit) onFrame(buf);
+                                break;
+                            }
+                            int ms = (int)Math.Clamp(waitSec * 1000, 2, 25);
+                            wake.Wait(ms);
+                            wake.Reset();
+                        }
+                        if (Volatile.Read(ref seekVersion) != mySeekVer) { seekInterrupted = true; break; }
+                    }
+                    frameIdx++;
+                }
+            }
+            catch { }
+            finally
+            {
+                KillProcess(proc);
+                lock (clockLock) { if (ReferenceEquals(ffmpegProc, proc)) ffmpegProc = null; }
+            }
+
+            if (disposed) break;
+            if (seekInterrupted || Volatile.Read(ref seekVersion) != mySeekVer) continue;
+            if (!gotFrame && !anyFrameEver) { Failed?.Invoke(); return; }
+
+            // ffmpeg reached EOF (often ahead of realtime). Wait until the clock reaches the end before flipping to ended.
+            double endAt = info.Duration > 0 ? Math.Max(info.Duration, lastFrameTime) : lastFrameTime + 1.0 / info.Fps;
+            while (!disposed && Volatile.Read(ref seekVersion) == mySeekVer)
+            {
+                if (paused)
+                {
+                    wake.Wait(40);
+                    wake.Reset();
+                    continue;
+                }
+                double now = CurrentPos();
+                if (now >= endAt - 0.05 || (audioClock != null && audioClock.Connected && !audioFailed && audioClock.State.ended))
+                {
+                    ended = true;
+                    paused = true;
+                    SetClock(endAt, running: false);
+                    audioClock?.SetPaused(true);
+                    break;
+                }
+                wake.Wait(30);
+                wake.Reset();
+            }
+
+            // Hold here until disposed or a seek (including replay) arrives.
+            while (!disposed && Volatile.Read(ref seekVersion) == mySeekVer)
+            {
+                wake.Wait(60);
+                wake.Reset();
+            }
+        }
+    }
+
+    Process StartFfmpeg(double startSeconds)
+    {
+        var psi = new ProcessStartInfo(ffmpegExe)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("-v"); psi.ArgumentList.Add("error");
+        psi.ArgumentList.Add("-nostdin");
+        if (startSeconds > 0.01)
+        {
+            psi.ArgumentList.Add("-ss");
+            psi.ArgumentList.Add(startSeconds.ToString("0.###", CultureInfo.InvariantCulture));
+        }
+        psi.ArgumentList.Add("-i"); psi.ArgumentList.Add(file);
+        psi.ArgumentList.Add("-an");
+        psi.ArgumentList.Add("-vf");
+        psi.ArgumentList.Add($"scale={info.OutWidth}:{info.OutHeight}:flags=fast_bilinear,fps={info.Fps.ToString("0.###", CultureInfo.InvariantCulture)}");
+        psi.ArgumentList.Add("-f"); psi.ArgumentList.Add("rawvideo");
+        psi.ArgumentList.Add("-pix_fmt"); psi.ArgumentList.Add("bgra");
+        psi.ArgumentList.Add("-");
+        try
+        {
+            var p = Process.Start(psi);
+            p?.StandardError.ReadToEndAsync();
+            return p;
+        }
+        catch { return null; }
+    }
+
+    public void TogglePause()
+    {
+        if (ended)
+        {
+            ended = false;
+            paused = false;
+            Seek(0);
+            wake.Set();
+            return;
+        }
+        bool nextPaused = !paused;
+        double cur = CurrentPos();
+        paused = nextPaused;
+        SetClock(cur, running: !nextPaused);
+        audioClock?.SetPaused(nextPaused);
+        wake.Set();
+    }
+
+    public void Seek(double seconds)
+    {
+        double target = info.Duration > 0 ? Math.Clamp(seconds, 0, info.Duration) : Math.Max(0, seconds);
+        Process toKill;
+        lock (clockLock)
+        {
+            seekTarget = target;
+            ended = false;
+            toKill = ffmpegProc;
+        }
+        SetClock(target, running: !paused);
+        Interlocked.Increment(ref seekVersion);
+        if (toKill != null) { try { toKill.Kill(true); } catch { } }
+        wake.Set();
+    }
+
+    static void KillProcess(Process proc)
+    {
+        if (proc == null) return;
+        try { if (!proc.HasExited) proc.Kill(true); } catch { }
+        try { proc.WaitForExit(300); } catch { }
+        try { proc.Dispose(); } catch { }
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        wake.Set();
+        Process p;
+        lock (clockLock) { p = ffmpegProc; ffmpegProc = null; }
+        KillProcess(p);
+        try { audioClock?.Dispose(); } catch { }
+        audioClock = null;
     }
 }
 
-/// <summary>Plays one file with mpv and talks to it over its JSON IPC socket (play / pause / seek / position).</summary>
-public sealed class MpvPlayer : IDisposable
+/// <summary>Plays one file (audio-only) with mpv and talks to it over its JSON IPC socket (play / pause / seek / position).</summary>
+public sealed class MpvPlayer : IMediaPreviewPlayer
 {
     readonly string exe;
     Process proc;
     Socket sock;
     readonly string socketPath;
     volatile bool disposed;
+    volatile bool connected;
     double pos, dur;
     bool paused, ended;
     public event Action<int, int, double> Info;
@@ -529,23 +1045,15 @@ public sealed class MpvPlayer : IDisposable
         socketPath = IOPath.Combine(Xdg.Runtime, $"orbit-mpv-{Environment.ProcessId}-{Guid.NewGuid():N}.sock");
     }
 
+    public bool Connected => connected;
     public (double pos, double dur, bool paused, bool ended) State => (pos, dur, paused, ended);
 
-    public void Start(string file, long? wid, bool audio)
+    public void Start(string file, bool audio = true)
     {
-        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true };
         foreach (var a in new[] { "--no-terminal", "--keep-open=yes", "--input-ipc-server=" + socketPath, "--osc=no", "--no-input-default-bindings",
-                                  "--input-vo-keyboard=no", "--really-quiet", "--hwdec=auto-safe" })
+                                  "--input-vo-keyboard=no", "--really-quiet", "--force-window=no", "--vid=no" })
             psi.ArgumentList.Add(a);
-        if (wid != null)
-        {
-            psi.ArgumentList.Add("--wid=" + wid.Value);
-            psi.ArgumentList.Add("--force-window=yes");
-            // Orbit's window lives on X11 (XWayland); mpv must draw there too, or it opens a window of its own
-            psi.Environment.Remove("WAYLAND_DISPLAY");
-            psi.ArgumentList.Add("--gpu-context=x11egl,x11");
-        }
-        else { psi.ArgumentList.Add("--force-window=no"); psi.ArgumentList.Add("--vid=no"); }
         psi.ArgumentList.Add("--");
         psi.ArgumentList.Add(file);
         try { proc = Process.Start(psi); }
@@ -566,11 +1074,12 @@ public sealed class MpvPlayer : IDisposable
                 var s = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
                 s.Connect(new UnixDomainSocketEndPoint(socketPath));
                 sock = s;
+                connected = true;
                 break;
             }
-            catch { Thread.Sleep(100); }
+            catch { Thread.Sleep(50); }
         }
-        if (sock == null) return;
+        if (sock == null) { if (!disposed) Failed?.Invoke(); return; }
         foreach (var (prop, id) in new[] { ("time-pos", 1), ("duration", 2), ("pause", 3), ("eof-reached", 4), ("width", 5), ("height", 6) })
             Send($"{{\"command\":[\"observe_property\",{id},\"{prop}\"]}}");
         int w = 0, h = 0;
@@ -628,20 +1137,31 @@ public sealed class MpvPlayer : IDisposable
 
     public void TogglePause()
     {
-        if (ended) { Send("{\"command\":[\"seek\",0,\"absolute\"]}"); Send("{\"command\":[\"set_property\",\"pause\",false]}"); ended = false; return; }
+        if (ended) { Send("{\"command\":[\"seek\",0,\"absolute\"]}"); Send("{\"command\":[\"set_property\",\"pause\",false]}"); ended = false; paused = false; return; }
+        paused = !paused;
         Send("{\"command\":[\"cycle\",\"pause\"]}");
     }
 
+    public void SetPaused(bool value)
+    {
+        paused = value;
+        Send($"{{\"command\":[\"set_property\",\"pause\",{(value ? "true" : "false")}]}}");
+    }
+
     public void Seek(double seconds) =>
-        Send($"{{\"command\":[\"seek\",{seconds.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"absolute\"]}}");
+        Send($"{{\"command\":[\"seek\",{seconds.ToString(CultureInfo.InvariantCulture)},\"absolute\"]}}");
+
+    public void SeekExact(double seconds) =>
+        Send($"{{\"command\":[\"seek\",{seconds.ToString(CultureInfo.InvariantCulture)},\"absolute+exact\"]}}");
 
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
+        connected = false;
         Send("{\"command\":[\"quit\"]}");
         try { sock?.Dispose(); } catch { }
-        try { if (proc != null && !proc.WaitForExit(500)) proc.Kill(true); } catch { }
+        try { if (proc != null && !proc.WaitForExit(300)) proc.Kill(true); } catch { }
         try { File.Delete(socketPath); } catch { }
     }
 }

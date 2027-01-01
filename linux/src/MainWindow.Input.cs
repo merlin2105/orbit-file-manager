@@ -71,6 +71,10 @@ public partial class MainWindow
             list.SelectionChanged += List_SelectionChanged;
             list.AddHandler(KeyDownEvent, RenameBox_KeyDown, RoutingStrategies.Tunnel);
             list.AddHandler(LostFocusEvent, RenameBox_LostFocus, RoutingStrategies.Bubble);
+            list.ContainerPrepared += (_, e) =>
+                e.Container.Classes.Set("grouphead", e.Container.DataContext is FileItem gf && gf.IsGroupHeader);
+            list.ContainerClearing += (_, e) =>
+                e.Container.Classes.Remove("grouphead");
             list.ItemsSource = view;
         }
         GridList.AddHandler(KeyDownEvent, GridList_PreviewKeyDown, RoutingStrategies.Tunnel);
@@ -129,6 +133,12 @@ public partial class MainWindow
         if (FindAncestor<ScrollBar>(e.Source) != null || FindAncestor<TextBox>(e.Source) != null) return;
 
         var item = ItemFromSource(list, e.Source);
+        if (item?.IsGroupHeader == true)
+        {
+            if (pt.Properties.IsRightButtonPressed) { CommitAnyRename(); e.Handled = true; }
+            else if (pt.Properties.IsMiddleButtonPressed) e.Handled = true;
+            return;
+        }
         if (pt.Properties.IsMiddleButtonPressed)
         {
             if (item != null)
@@ -244,6 +254,14 @@ public partial class MainWindow
         if (FindAncestor<TextBox>(e.Source) != null) return;
         e.Handled = true;
         CommitAnyRename();
+        if (ItemFromSource(list, e.Source)?.IsGroupHeader == true)
+        {
+            var gmenu = new ContextMenu();
+            gmenu.Items.Add(MI(Loc.T("Expand all groups"), "\ue70d", ExpandAllGroups, "", CollapsedGroups()?.Count > 0));
+            gmenu.Items.Add(MI(Loc.T("Collapse all groups"), "\ue76c", CollapseAllGroups));
+            gmenu.Open(list);
+            return;
+        }
         // keyboard (Menu key / Shift+F10): anchor to the focused item
         bool keyboard = !e.TryGetPosition(list, out _);
         Control anchor = keyboard ? (list.ContainerFromItem(list.SelectedItem ?? new object()) as Control ?? list) : null;

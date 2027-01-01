@@ -37,14 +37,19 @@ public partial class MainWindow
                 (!int.TryParse(FindDays.Text, out var days) || days < 1 || days > 365000)))
         {
             FindFilterError.Text = Loc.T("Enter valid filter values");
+            FindFilterError.IsVisible = true;
             return;
         }
 
         FindFilterError.Text = "";
+        FindFilterError.IsVisible = false;
         DateTime? since = int.TryParse(FindDays.Text, out var parsedDays) ? DateTime.UtcNow.AddDays(-parsedDays) : null;
         findFilters = extensions.Count == 0 && minimum == null && maximum == null && since == null
             ? null : new SearchFilters(extensions, minimum, maximum, since);
-        FindFilterButton.Header = Loc.T(findFilters == null ? "Search filters" : "Search filters active");
+        bool hasFilters = findFilters != null;
+        FindFilterLabel.Text = Loc.T(hasFilters ? "Search filters active" : "Search filters");
+        FindFilterDot.IsVisible = hasFilters;
+        FindFilterToggle.Classes.Set("active", hasFilters);
         if (findFilters != null && findKind == "folders")
         {
             FindFiles.IsChecked = true;

@@ -466,6 +466,154 @@ public partial class MainWindow
                             Check(FileActivityCard.IsVisible, "Activity card restored via settings");
                             break;
                         }
+                    case "findfiltertest":
+                        {
+                            void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
+                            OpenFindHere(arg);
+                            FindExtensions.Text = "mp4";
+                            ApplyFindFilters_Click(null, null);
+                            await Task.Delay(350);
+                            Check(findFilters != null && FindFilterDot.IsVisible, "active filter indicator visible");
+                            Snapshot(this, "find_filter_collapsed");
+                            FindFilterToggle.IsChecked = true;
+                            await Task.Delay(350);
+                            Check(FindFilterPanel.IsVisible, "filter panel expanded");
+                            Snapshot(this, "find_filter_expanded");
+                            ClearFindFilters_Click(null, null);
+                            await Task.Delay(250);
+                            Check(findFilters == null && !FindFilterDot.IsVisible, "filter cleared cleanly");
+                            CloseFind();
+                            break;
+                        }
+                    case "videopreviewtest":
+                        {
+                            void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
+                            var dir = arg;
+                            var files = new[] { ("landscape.mp4", "video_landscape"), ("portrait.mp4", "video_portrait"), ("silent.mp4", "video_silent"), ("rotated.mp4", "video_rotated") };
+                            foreach (var (fname, shotName) in files)
+                            {
+                                var fp = Path.Combine(dir, fname);
+                                if (!File.Exists(fp)) { Log("  SKIP missing " + fp); continue; }
+                                var item = FileItem.From(new FileInfo(fp));
+                                previewOpen = true;
+                                PreviewOverlay.IsVisible = true;
+                                ShowPreview(item);
+                                await Task.Delay(1200);
+                                var s1 = player?.State ?? default;
+                                var t1 = PvTime.Text;
+                                Check(s1.dur > 0 && !t1.EndsWith("/ 0:00"), $"{fname} duration={s1.dur:0.00}s time='{t1}' meta='{PvMeta.Text}'");
+                                Log($"  INFO {fname} PvMediaBar={PvMediaBar.Bounds} PvPlayBtn={PvPlayBtn.Bounds} vis={PvPlayBtn.IsVisible} content='{PvPlayBtn.Content}' PvSeek={PvSeek.Bounds}");
+                                Snapshot(this, shotName);
+                                if (fname == "landscape.mp4")
+                                {
+                                    await Task.Delay(900);
+                                    var s2 = player?.State ?? default;
+                                    Check(s2.pos > s1.pos + 0.3, $"{fname} playback advanced {s1.pos:0.00} -> {s2.pos:0.00}");
+                                    PvPlay_Click(null, null);
+                                    await Task.Delay(250);
+                                    var p1 = player?.State ?? default;
+                                    await Task.Delay(600);
+                                    var p2 = player?.State ?? default;
+                                    Check(p1.paused && Math.Abs(p2.pos - p1.pos) < 0.15, $"{fname} paused cleanly {p1.pos:0.00} -> {p2.pos:0.00}");
+                                    Snapshot(this, "video_paused");
+                                    PvSeek.Value = 2.5;
+                                    await Task.Delay(500);
+                                    var sk = player?.State ?? default;
+                                    Check(Math.Abs(sk.pos - 2.5) < 0.3, $"{fname} seeked to {sk.pos:0.00}");
+                                    Snapshot(this, "video_seeked_paused");
+                                    PvPlay_Click(null, null);
+                                    await Task.Delay(700);
+                                    var r1 = player?.State ?? default;
+                                    Check(!r1.paused && r1.pos > sk.pos + 0.25, $"{fname} resumed {sk.pos:0.00} -> {r1.pos:0.00}");
+                                }
+                                if (fname == "silent.mp4")
+                                {
+                                    await Task.Delay(800);
+                                    var s2 = player?.State ?? default;
+                                    Check(s2.pos > s1.pos + 0.3, $"{fname} silent playback advanced {s1.pos:0.00} -> {s2.pos:0.00}");
+                                }
+                                ClosePreview();
+                                await Task.Delay(300);
+                                Check(player == null && PvVideo.Source == null, $"{fname} closed cleanly");
+                            }
+                            break;
+                        }
+                    case "drivesandgroupstest":
+                        {
+                            void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
+                            // 1) Drives cleanup: Orbit-managed rclone mounts must be hidden from Drives
+                            RefreshDrives();
+                            await Task.Delay(600);
+                            var badDrives = Drives.Where(d => Orbit.Drives.IsOrbitRcloneMount(d.Path) || d.Name.StartsWith("remote-orbit-", StringComparison.Ordinal)).Select(d => d.Path).ToList();
+                            Check(badDrives.Count == 0, $"no Orbit rclone mounts in Drives (found={badDrives.Count}: {string.Join(",", badDrives)})");
+                            Log("  INFO Drives=" + string.Join(", ", Drives.Select(d => $"{d.Name}[{d.Glyph}]")));
+
+                            // 2) Collapsible group headers in Grid, Details, Columns + Tree
+                            var dir = arg;
+                            S.ShowRecentAdded = true;
+                            S.RecentAddedMinutes = 15;
+                            S.FoldersFirst = true;
+                            S.GroupBy = "type";
+                            S.SortBy = "name";
+                            S.SortDesc = false;
+                            SetView("grid");
+                            Navigate(dir);
+                            await Task.Delay(900);
+                            foreach (var fi in items)
+                            {
+                                if (fi.Name.StartsWith("New")) fi.SetAdded(DateTime.Now.AddMinutes(-2));
+                                else fi.SetAdded(DateTime.Now.AddHours(-3));
+                            }
+                            RefreshView();
+                            UpdateStatus();
+                            await Task.Delay(300);
+                            var headers = view.Where(x => x.IsGroupHeader).ToList();
+                            var foldersHdr = headers.FirstOrDefault(x => x.Name == Loc.T("Folder") || x.Name == Loc.T("Folders"));
+                            var recentHdr = headers.FirstOrDefault(x => x.Name == Grouping.RecentAddedTitle());
+                            Check(recentHdr != null && recentHdr.GroupCount == 2 && recentHdr.GroupChevron == "\ue70d",
+                                $"recent header='{recentHdr?.Name}' count={recentHdr?.GroupCount}");
+                            Check(foldersHdr != null && foldersHdr.GroupCount >= 3 && foldersHdr.GroupChevron == "\ue70d",
+                                $"folders header='{foldersHdr?.Name}' count={foldersHdr?.GroupCount}");
+                            string totalDirs = FolderCount.Text, totalFiles = FileCount.Text;
+                            Snapshot(this, "groups_grid_expanded");
+
+                            // Collapse Folders header
+                            GroupHeader_Click(new Button { Tag = foldersHdr }, null);
+                            await Task.Delay(300);
+                            var foldersHdrCollapsed = view.FirstOrDefault(x => x.IsGroupHeader && x.GroupKey == foldersHdr.GroupKey);
+                            Check(foldersHdrCollapsed != null && foldersHdrCollapsed.IsGroupCollapsed && foldersHdrCollapsed.GroupChevron == "\ue76c",
+                                "folders header collapsed chevron updated");
+                            Check(FolderCount.Text == totalDirs && FileCount.Text == totalFiles,
+                                $"status totals preserved while collapsed ({FolderCount.Text} dirs, {FileCount.Text} files)");
+                            Check(!view.Any(x => !x.IsGroupHeader && x.IsDir && !x.Name.StartsWith("New")),
+                                "collapsed folder items hidden from view");
+                            Snapshot(this, "groups_grid_collapsed");
+
+                            // Details view keeps collapsed state
+                            SetView("details");
+                            await Task.Delay(300);
+                            Snapshot(this, "groups_details_collapsed");
+
+                            // Expand all, collapse all, check Tree still shows all folders
+                            CollapseAllGroups();
+                            await Task.Delay(250);
+                            Check(view.All(x => x.IsGroupHeader) && FolderCount.Text == totalDirs && FileCount.Text == totalFiles,
+                                "collapse all hides items, keeps totals");
+                            SetView("tree");
+                            await Task.Delay(350);
+                            Check(treeRows != null && treeRows.Count(x => x.IsDir) == int.Parse(totalDirs),
+                                $"tree view ignores group collapse (dirs={treeRows?.Count(x => x.IsDir)} want={totalDirs})");
+
+                            ExpandAllGroups();
+                            SetView("details");
+                            await Task.Delay(300);
+                            Snapshot(this, "groups_details_expanded");
+                            SetView("columns");
+                            await Task.Delay(300);
+                            Snapshot(this, "groups_columns_expanded");
+                            SetView("grid");
+                            break;
+                        }
                     case "shot": Snapshot(this, arg); break;
                     case "shotwin":
                         var top = OwnedOrOpenWindows().LastOrDefault();

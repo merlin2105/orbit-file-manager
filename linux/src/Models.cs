@@ -100,6 +100,11 @@ public sealed class FileItem : ObservableObject
     public bool IsHidden => (Attributes & FileAttributes.Hidden) != 0 || (name?.StartsWith('.') ?? false);
     public bool IsCloud => false;
     public bool IsGroupHeader { get; private set; }
+    public string GroupKey { get; private set; }
+    public int GroupCount { get; private set; }
+    public bool IsGroupCollapsed { get; private set; }
+    public string GroupChevron => IsGroupCollapsed ? "\ue76c" : "\ue70d";
+    public string GroupCountText => $"({GroupCount})";
     public bool IsFile => !IsGroupHeader;
     /// <summary>Music file with possible cover art: gets the hover play button in the tile view.</summary>
     public bool IsAudio => !IsDir && !IsGroupHeader && IconService.CoverExts.Contains(Ext);
@@ -237,11 +242,14 @@ public sealed class FileItem : ObservableObject
     }
 
     /// <summary>A section title inserted into the file list. Not a real file.</summary>
-    public static FileItem GroupHeader(string title) => new()
+    public static FileItem GroupHeader(string title, string key = null, int count = 0, bool collapsed = false) => new()
     {
         name = title,
-        FullPath = "\0group:" + title,
+        FullPath = "\0group:" + (key ?? title),
         IsGroupHeader = true,
+        GroupKey = key ?? title,
+        GroupCount = count,
+        IsGroupCollapsed = collapsed,
         TypeName = "",
     };
 

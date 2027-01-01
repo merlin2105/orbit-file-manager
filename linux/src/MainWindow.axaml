@@ -47,7 +47,16 @@
             <TextBox Classes="field rename" Text="{Binding EditName, Mode=TwoWay}" IsVisible="{Binding IsRenaming}"/>
           </Grid>
         </DockPanel>
-        <TextBlock IsVisible="{Binding IsGroupHeader}" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0" Foreground="{DynamicResource SectionBrush}"/>
+        <Button IsVisible="{Binding IsGroupHeader}" Classes="grouphead" Click="GroupHeader_Click" Tag="{Binding}" Margin="2,0">
+          <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+            <TextBlock Text="{Binding GroupChevron}" FontFamily="{StaticResource IconFont}" FontSize="9" Foreground="{DynamicResource MutedBrush}"
+                       VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource SectionBrush}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="2" Text="{Binding GroupCountText}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                       VerticalAlignment="Center" Margin="6,0,0,0"/>
+          </Grid>
+        </Button>
       </Panel>
     </DataTemplate>
 
@@ -333,8 +342,17 @@
                       <TextBox Grid.Row="1" Classes="field rename" Text="{Binding EditName, Mode=TwoWay}" IsVisible="{Binding IsRenaming}"
                                TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Top" AcceptsReturn="False"/>
                     </Grid>
-                    <TextBlock IsVisible="{Binding IsGroupHeader}" Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"
-                               VerticalAlignment="Center" Margin="10,0,8,0" Foreground="{DynamicResource SectionBrush}"/>
+                    <Button IsVisible="{Binding IsGroupHeader}" Classes="grouphead" Click="GroupHeader_Click" Tag="{Binding}" Margin="4,0,6,0">
+                      <Grid ColumnDefinitions="Auto,Auto,Auto,*" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding GroupChevron}" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="{DynamicResource MutedBrush}"
+                                   VerticalAlignment="Center" Margin="0,0,7,0"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"
+                                   Foreground="{DynamicResource SectionBrush}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="2" Text="{Binding GroupCountText}" FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                                   VerticalAlignment="Center" Margin="6,0,0,0"/>
+                        <Border Grid.Column="3" Height="1" Background="{DynamicResource LineBrush}" Opacity="0.45" VerticalAlignment="Center" Margin="10,1,4,0"/>
+                      </Grid>
+                    </Button>
                   </Panel>
                 </DataTemplate>
               </ListBox.ItemTemplate>
@@ -374,7 +392,17 @@
                         <TextBlock Width="{Binding OwnerWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" FontSize="{DynamicResource RowFont}" Text="{Binding Owner}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                    IsVisible="{Binding ShowOwner, Source={x:Static local:DetailsColumns.Instance}}"/>
                       </StackPanel>
-                      <TextBlock IsVisible="{Binding IsGroupHeader}" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0" Foreground="{DynamicResource SectionBrush}"/>
+                      <Button IsVisible="{Binding IsGroupHeader}" Classes="grouphead" Click="GroupHeader_Click" Tag="{Binding}" Margin="6,0,8,0">
+                        <Grid ColumnDefinitions="Auto,Auto,Auto,*" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding GroupChevron}" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="{DynamicResource MutedBrush}"
+                                     VerticalAlignment="Center" Margin="0,0,7,0"/>
+                          <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"
+                                     Foreground="{DynamicResource SectionBrush}" VerticalAlignment="Center"/>
+                          <TextBlock Grid.Column="2" Text="{Binding GroupCountText}" FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                                     VerticalAlignment="Center" Margin="6,0,0,0"/>
+                          <Border Grid.Column="3" Height="1" Background="{DynamicResource LineBrush}" Opacity="0.45" VerticalAlignment="Center" Margin="10,1,4,0"/>
+                        </Grid>
+                      </Button>
                     </Panel>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
@@ -642,7 +670,7 @@
 
                 <Grid x:Name="PvMediaHost" IsVisible="False">
                   <Image x:Name="PvPoster" Stretch="Uniform" Margin="8" IsVisible="False"/>
-                  <ContentControl x:Name="PvMedia" Margin="8"/>
+                  <Image x:Name="PvVideo" Stretch="Uniform" Margin="8" IsVisible="False" RenderOptions.BitmapInterpolationMode="MediumQuality"/>
                   <TextBlock x:Name="PvAudioGlyph" Text="&#xE8D6;" FontFamily="{StaticResource IconFont}" FontSize="90"
                              Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False"/>
                 </Grid>
@@ -716,7 +744,7 @@
                 </StackPanel>
               </Grid>
 
-              <StackPanel Orientation="Horizontal" Margin="18,0,0,10" Spacing="8">
+              <StackPanel Orientation="Horizontal" Margin="18,0,18,10" Spacing="8">
                 <Border Background="{DynamicResource PanelBg}" CornerRadius="9" Padding="2">
                   <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="FindAll" Classes="seg" Content="{local:Tr 'All'}" GroupName="findkind" IsChecked="True" Click="FindKind_Click" Focusable="False"/>
@@ -730,23 +758,47 @@
                     <RadioButton x:Name="FindScopeAll" Classes="seg" Content="{local:Tr 'Everywhere'}" GroupName="findscope" IsChecked="True" Click="FindScope_Click" Focusable="False"/>
                   </StackPanel>
                 </Border>
+                <ToggleButton x:Name="FindFilterToggle" Classes="filterpill" Focusable="False">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE71C;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="FindFilterLabel" Text="{local:Tr 'Search filters'}" VerticalAlignment="Center"/>
+                    <Ellipse x:Name="FindFilterDot" Width="6" Height="6" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" IsVisible="False"/>
+                    <TextBlock Classes="fchev" Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="10" VerticalAlignment="Center" RenderTransformOrigin="50%,50%"/>
+                  </StackPanel>
+                </ToggleButton>
               </StackPanel>
 
-              <Expander x:Name="FindFilterButton" Header="{local:Tr 'Search filters'}" Margin="18,0,18,8">
-                <StackPanel Spacing="8">
-                  <TextBox x:Name="FindExtensions" Classes="field" PlaceholderText="{local:Tr 'File extensions, e.g. .step, .stl'}"/>
-                  <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                    <TextBox x:Name="FindMinimum" Classes="field" PlaceholderText="{local:Tr 'Min. size (MiB)'}"/>
-                    <TextBox x:Name="FindMaximum" Grid.Column="1" Classes="field" PlaceholderText="{local:Tr 'Max. size (MiB)'}"/>
-                    <TextBox x:Name="FindDays" Grid.Column="2" Classes="field" PlaceholderText="{local:Tr 'Modified in last N days'}"/>
-                  </Grid>
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Classes="dlg" Content="{local:Tr 'Apply filters'}" Click="ApplyFindFilters_Click"/>
-                    <Button Classes="dlg" Content="{local:Tr 'Clear filters'}" Click="ClearFindFilters_Click"/>
+              <Border x:Name="FindFilterPanel" IsVisible="{Binding #FindFilterToggle.IsChecked}" Margin="18,0,18,12"
+                      CornerRadius="11" BorderThickness="1" Padding="14,12"
+                      Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource LineBrush}">
+                <StackPanel Spacing="10">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{local:Tr 'File extensions, e.g. .step, .stl'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"/>
+                    <TextBox x:Name="FindExtensions" Classes="field input" Height="32" PlaceholderText=".mp4, .pdf, .step"/>
                   </StackPanel>
-                  <TextBlock x:Name="FindFilterError" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                  <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="{local:Tr 'Min. size (MiB)'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"/>
+                      <TextBox x:Name="FindMinimum" Classes="field input" Height="32" PlaceholderText="0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="4">
+                      <TextBlock Text="{local:Tr 'Max. size (MiB)'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"/>
+                      <TextBox x:Name="FindMaximum" Classes="field input" Height="32" PlaceholderText="—"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="4">
+                      <TextBlock Text="{local:Tr 'Modified in last N days'}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"/>
+                      <TextBox x:Name="FindDays" Classes="field input" Height="32" PlaceholderText="30"/>
+                    </StackPanel>
+                  </Grid>
+                  <DockPanel Margin="0,2,0,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                      <Button Classes="dlg" Content="{local:Tr 'Clear filters'}" Click="ClearFindFilters_Click" Padding="12,6"/>
+                      <Button Classes="dlg primary" Content="{local:Tr 'Apply filters'}" Click="ApplyFindFilters_Click" Padding="14,6"/>
+                    </StackPanel>
+                    <TextBlock x:Name="FindFilterError" Foreground="#F38BA8" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="False"/>
+                  </DockPanel>
                 </StackPanel>
-              </Expander>
+              </Border>
 
               <Border Height="1" Background="{DynamicResource LineBrush}"/>
 

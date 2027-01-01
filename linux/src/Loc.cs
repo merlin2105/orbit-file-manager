@@ -483,6 +483,8 @@ public static class Loc
         ["Recently added first"] = "Zuletzt hinzugefügt zuerst",
         ["Added in the last {0} min"] = "In den letzten {0} Min. hinzugefügt",
         ["Other"] = "Weitere",
+        ["Expand all groups"] = "Alle Gruppen ausklappen",
+        ["Collapse all groups"] = "Alle Gruppen einklappen",
         ["Time window"] = "Zeitspanne",
         ["min"] = "Min.",
         ["Show newly added files and folders at the top, above Folders, for a limited time. Hidden when empty."] = "Zeigt neu hinzugefügte Dateien und Ordner für eine einstellbare Zeit ganz oben über „Ordner“ an. Wird ausgeblendet, wenn keine vorhanden sind.",

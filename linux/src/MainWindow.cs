@@ -510,7 +510,9 @@ public partial class MainWindow : Window
         drivesBusy = true;
         try
         {
-            var list = await Task.Run(Orbit.Drives.List);
+            var list = (await Task.Run(Orbit.Drives.List))
+                .Where(d => !(d.Fs == "fuse.rclone" && Orbit.Drives.IsOrbitRcloneMount(d.Mount)))
+                .ToList();
             list.AddRange(await Task.Run(Orbit.Drives.Unmounted));
             bool sameSet = list.Count == Drives.Count && list.Select(x => x.Mount).SequenceEqual(Drives.Select(d => d.Path), StringComparer.Ordinal);
             if (!sameSet)
@@ -519,7 +521,7 @@ public partial class MainWindow : Window
                 foreach (var d in list)
                 {
                     bool unmounted = d.Mount == d.Device;
-                    var glyph = d.Optical ? "" : d.Removable ? "" : d.Network ? "" : "";
+                    var glyph = d.Optical ? "" : d.Removable ? "" : d.Network ? (d.Fs == "fuse.rclone" ? "\ue753" : "\ue774") : "";
                     Drives.Add(new SideItem
                     {
                         Name = d.Name,
@@ -1019,11 +1021,50 @@ public partial class MainWindow : Window
         UpdateStatus();
     }
 
-    IEnumerable<FileItem> Sorted(IEnumerable<FileItem> src)
+    readonly Dictionary<string, HashSet<string>> collapsedGroupsByPath = new(StringComparer.Ordinal);
+
+    HashSet<string> CollapsedGroups(bool create = false)
+    {
+        var path = current?.Path;
+        if (string.IsNullOrEmpty(path)) return null;
+        if (collapsedGroupsByPath.TryGetValue(path, out var set)) return set;
+        if (!create) return null;
+        set = new HashSet<string>(StringComparer.Ordinal);
+        collapsedGroupsByPath[path] = set;
+        return set;
+    }
+
+    void GroupHeader_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { Tag: FileItem { IsGroupHeader: true } hdr } || string.IsNullOrEmpty(hdr.GroupKey)) return;
+        var set = CollapsedGroups(create: true);
+        if (set == null) return;
+        if (!set.Add(hdr.GroupKey)) set.Remove(hdr.GroupKey);
+        if (set.Count == 0 && current?.Path != null) collapsedGroupsByPath.Remove(current.Path);
+        RefreshView();
+    }
+
+    void CollapseAllGroups()
+    {
+        var set = CollapsedGroups(create: true);
+        if (set == null) return;
+        foreach (var f in view)
+            if (f.IsGroupHeader && !string.IsNullOrEmpty(f.GroupKey)) set.Add(f.GroupKey);
+        RefreshView();
+    }
+
+    void ExpandAllGroups()
+    {
+        if (current?.Path != null && collapsedGroupsByPath.Remove(current.Path))
+            RefreshView();
+    }
+
+    IEnumerable<FileItem> Sorted(IEnumerable<FileItem> src, bool allowCollapse = true)
     {
         var l = src.ToList();
         l.Sort(new ItemComparer(S.SortBy, S.SortDesc));
-        return Grouping.Apply(l, S.GroupBy, S.SortBy, S.SortDesc, CanShowRecentAdded());
+        return Grouping.Apply(l, S.GroupBy, S.SortBy, S.SortDesc, CanShowRecentAdded(),
+            collapsedGroups: allowCollapse ? CollapsedGroups() : null);
     }
 
     /// <summary>Re-applies filter and sort to the current folder, keeping the selection.</summary>
@@ -1131,7 +1172,7 @@ public partial class MainWindow : Window
     void UpdateStatus()
     {
         int dirs = 0, files = 0;
-        foreach (var f in view) { if (f.IsGroupHeader) continue; if (f.IsDir) dirs++; else files++; }
+        foreach (var f in items) { if (!FilterItem(f)) continue; if (f.IsDir) dirs++; else files++; }
         FolderCount.Text = dirs.ToString("N0");
         FileCount.Text = files.ToString("N0");
         UpdateSelText();
