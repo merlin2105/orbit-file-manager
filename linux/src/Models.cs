@@ -61,7 +61,10 @@ public sealed class FileItem : ObservableObject
     public bool IsDir { get; private set; }
     public long Size { get; private set; }
     public DateTime Modified { get; private set; }
+    public DateTime Added { get; private set; }
     public FileAttributes Attributes { get; private set; }
+
+    internal void SetAdded(DateTime when) => Added = when;
     public string Ext { get; private set; } = "";
     public string TypeName { get; private set; } = "";
 
@@ -294,6 +297,7 @@ public sealed class FileItem : ObservableObject
         Attributes = info.Attributes;
         try { IsLink = info.LinkTarget != null; } catch { }
         Modified = info.LastWriteTime;
+        Added = Posix.AddedTime(FullPath, IsDir, out var added) ? added : (IsDir ? DateTime.MinValue : Modified);
         long len = 0;
         if (!IsDir && info is FileInfo fi) { try { len = fi.Length; } catch { } }
         Size = IsDir ? -1 : len;
@@ -324,6 +328,7 @@ public sealed class FileItem : ObservableObject
         name = o.name;
         Attributes = o.Attributes;
         Modified = o.Modified;
+        Added = o.Added;
         Size = o.Size;
         Ext = o.Ext;
         TypeName = o.TypeName;

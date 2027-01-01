@@ -35,6 +35,10 @@ public sealed class AppSettings
     public bool FoldersFirst { get; set; } = true;
     /// <summary>Dolphin's "Versteckte Dateien zuletzt": hidden items after everything else.</summary>
     public bool HiddenLast { get; set; }
+    /// <summary>Show a top section above Folders with items added within RecentAddedMinutes.</summary>
+    public bool ShowRecentAdded { get; set; } = true;
+    /// <summary>Time window in minutes for the "Recently added" section (1–1440, default 15).</summary>
+    public int RecentAddedMinutes { get; set; } = 15;
     /// <summary>How long the pointer must rest on a folder during a drag before it opens (spring-loading), in seconds. 2 is the default.</summary>
     public double SpringDelaySeconds { get; set; } = 2.0;
     /// <summary>Sidebar text size in px; 13.5 is the shipped default.</summary>
@@ -161,7 +165,7 @@ public sealed class AppSettings
             ["Lesezeichen"] = "Bookmarks", ["Stichwörter"] = "Tags", ["Laufwerke"] = "Drives",
             ["Netzwerk"] = "Network", ["Zuletzt"] = "Recent",
         };
-        var allowedHidden = new List<string> { "Bookmarks", "Tags", "Drives", "Network", "Recent", "Dropzone" };
+        var allowedHidden = new List<string> { "Bookmarks", "Tags", "Drives", "Network", "Recent", "Activity", "Dropzone" };
         foreach (var cs in CustomSections) allowedHidden.Add("custom:" + cs.Id);
         var fixedHidden = new List<string>();
         foreach (var h in HiddenSections)
@@ -184,6 +188,7 @@ public sealed class AppSettings
         foreach (var s in Servers) if (s.Protocol == "smb" && s.Port == 22) s.Protocol = "sftp";
         Theme = Orbit.Themes.Find(Theme).Name;
         Transparency = Math.Clamp(Transparency, 5, 90);
+        RecentAddedMinutes = Math.Clamp(RecentAddedMinutes, 1, 1440);
         if (Orbit.IconPack.Find(IconPack) == null) IconPack = Orbit.IconPack.Material;
         var tags = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         if (Tags != null)

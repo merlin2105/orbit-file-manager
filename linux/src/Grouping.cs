@@ -24,9 +24,64 @@ public static class Grouping
 
     public static bool Active(string groupBy) => groupBy is not (null or "" or "none");
 
-    public static List<FileItem> Apply(List<FileItem> sorted, string groupBy, string sortBy, bool sortDesc)
+    public static bool RecentAddedActive() => AppSettings.Current.ShowRecentAdded && AppSettings.Current.RecentAddedMinutes > 0;
+
+    public static DateTime RecentAddedCutoff(DateTime now) => now.AddMinutes(-Math.Clamp(AppSettings.Current.RecentAddedMinutes, 1, 1440));
+
+    public static string RecentAddedTitle() => string.Format(Loc.T("Added in the last {0} min"), Math.Clamp(AppSettings.Current.RecentAddedMinutes, 1, 1440));
+
+    public static bool IsRecentAdded(FileItem f, DateTime cutoff) =>
+        !f.IsGroupHeader && !f.IsRemote && !f.IsRecycled && !f.InArchive && f.Added >= cutoff && f.Added.Year >= 1970;
+
+    public static List<FileItem> Apply(List<FileItem> sorted, string groupBy, string sortBy, bool sortDesc, bool allowRecent = false, DateTime? now = null)
     {
-        if (!Active(groupBy) || sorted.Count == 0) return sorted;
+        if (sorted.Count == 0) return sorted;
+
+        List<FileItem> recent = null;
+        List<FileItem> rest = sorted;
+        if (allowRecent && RecentAddedActive())
+        {
+            var cutoff = RecentAddedCutoff(now ?? DateTime.Now);
+            foreach (var f in sorted)
+            {
+                if (!IsRecentAdded(f, cutoff)) continue;
+                recent ??= new List<FileItem>();
+                recent.Add(f);
+            }
+            if (recent != null)
+            {
+                recent.Sort((a, b) =>
+                {
+                    int c = b.Added.CompareTo(a.Added);
+                    if (c != 0) return c;
+                    c = Natural.Compare(a.Name, b.Name);
+                    return c != 0 ? c : string.CompareOrdinal(a.Name, b.Name);
+                });
+                rest = sorted.Where(f => !IsRecentAdded(f, cutoff)).ToList();
+            }
+        }
+
+        if (!Active(groupBy))
+        {
+            if (recent == null) return sorted;
+            var plain = new List<FileItem>(sorted.Count + 2) { FileItem.GroupHeader(RecentAddedTitle()) };
+            plain.AddRange(recent);
+            if (rest.Count > 0)
+            {
+                plain.Add(FileItem.GroupHeader(Loc.T("Other")));
+                plain.AddRange(rest);
+            }
+            return plain;
+        }
+
+        var result = new List<FileItem>(sorted.Count + 10);
+        if (recent != null)
+        {
+            result.Add(FileItem.GroupHeader(RecentAddedTitle()));
+            result.AddRange(recent);
+        }
+        if (rest.Count == 0) return result;
+
         string mode = groupBy == "sort" ? sortBy switch
         {
             "date" => "modified",
@@ -37,7 +92,7 @@ public static class Grouping
 
         var buckets = new List<Bucket>();
         var index = new Dictionary<string, Bucket>(StringComparer.Ordinal);
-        foreach (var f in sorted)
+        foreach (var f in rest)
         {
             var (title, order) = Key(f, mode);
             if (!index.TryGetValue(title, out var bucket))
@@ -64,7 +119,6 @@ public static class Grouping
         if (AppSettings.Current.FoldersFirst)
             ordered = ordered.OrderBy(b => b.Items.Count > 0 && b.Items.All(i => i.IsDir) ? 0 : 1);
 
-        var result = new List<FileItem>(sorted.Count + buckets.Count);
         foreach (var b in ordered)
         {
             result.Add(FileItem.GroupHeader(Loc.T(b.Title)));

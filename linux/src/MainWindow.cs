@@ -68,8 +68,9 @@ public partial class MainWindow : Window
     bool suppressSearch;
     FileSystemWatcher watcher;
     readonly ConcurrentQueue<(int ver, string path, bool overflow)> fsEvents = new();
-    readonly DispatcherTimer fsTimer, driveTimer, toastTimer, saveTimer;
+    readonly DispatcherTimer fsTimer, driveTimer, toastTimer, saveTimer, recentTimer;
     readonly HashSet<string> cutPaths = new(StringComparer.Ordinal);
+    readonly Dictionary<string, DateTime> seenAdded = new(StringComparer.Ordinal);
     bool drivesBusy;
     int anchorIndex = -1;
     /// <summary>Modifier keys as last seen by a key or pointer event (Avalonia has no global keyboard state).</summary>
@@ -107,6 +108,8 @@ public partial class MainWindow : Window
         toastTimer.Tick += (_, _) => { toastTimer.Stop(); ToastBorder.IsVisible = false; };
         saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         saveTimer.Tick += (_, _) => { saveTimer.Stop(); if (PickSession.Active) return; CaptureState(); S.Save(); };
+        recentTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
+        recentTimer.Tick += (_, _) => OnRecentTimerTick();
 
         RestorePlacement();
         BuildPlaces();
@@ -203,6 +206,7 @@ public partial class MainWindow : Window
 
     void OnClosing(object sender, WindowClosingEventArgs e)
     {
+        recentTimer.Stop();
         StopWatcher();
         StopMedia();
     }
@@ -951,17 +955,75 @@ public partial class MainWindow : Window
     {
         items = list;
         index = new Dictionary<string, FileItem>(StringComparer.Ordinal);
-        foreach (var f in list) index[f.FullPath] = f;
+        foreach (var f in list)
+        {
+            ApplySeenAdded(f);
+            index[f.FullPath] = f;
+        }
         view.ReplaceAll(Sorted(items.Where(FilterItem)));
         BindActiveView();
+        ScheduleRecentExpiry();
         anchorIndex = -1;
+    }
+
+    bool CanShowRecentAdded() =>
+        Grouping.RecentAddedActive() && current != null &&
+        !RecycleBin.Is(current.Path) && !IsTag(current.Path) &&
+        !Archives.IsArc(current.Path) && !IsRemote(current.Path);
+
+    void ApplySeenAdded(FileItem f)
+    {
+        if (!seenAdded.TryGetValue(f.FullPath, out var seen)) return;
+        if (seen >= Grouping.RecentAddedCutoff(DateTime.Now))
+        {
+            if (seen > f.Added) f.SetAdded(seen);
+        }
+        else seenAdded.Remove(f.FullPath);
+    }
+
+    void ScheduleRecentExpiry()
+    {
+        recentTimer.Stop();
+        if (!CanShowRecentAdded() || items.Count == 0) return;
+        var now = DateTime.Now;
+        var cutoff = Grouping.RecentAddedCutoff(now);
+        if (seenAdded.Count > 256)
+            foreach (var k in seenAdded.Where(kv => kv.Value < cutoff).Select(kv => kv.Key).ToList())
+                seenAdded.Remove(k);
+        DateTime? oldestRecent = null;
+        foreach (var f in items)
+        {
+            if (!FilterItem(f) || !Grouping.IsRecentAdded(f, cutoff)) continue;
+            if (oldestRecent == null || f.Added < oldestRecent.Value)
+                oldestRecent = f.Added;
+        }
+        if (oldestRecent == null) return;
+        var window = TimeSpan.FromMinutes(Math.Clamp(S.RecentAddedMinutes, 1, 1440));
+        var delay = (oldestRecent.Value + window) - now + TimeSpan.FromMilliseconds(200);
+        if (delay < TimeSpan.FromMilliseconds(200)) delay = TimeSpan.FromMilliseconds(200);
+        if (delay > TimeSpan.FromHours(1)) delay = TimeSpan.FromHours(1);
+        recentTimer.Interval = delay;
+        recentTimer.Start();
+    }
+
+    void OnRecentTimerTick()
+    {
+        recentTimer.Stop();
+        if (loading || items.Any(i => i.IsRenaming))
+        {
+            recentTimer.Interval = TimeSpan.FromSeconds(1);
+            recentTimer.Start();
+            return;
+        }
+        RefreshView();
+        UpdateStatus();
     }
 
     IEnumerable<FileItem> Sorted(IEnumerable<FileItem> src)
     {
         var l = src.ToList();
         l.Sort(new ItemComparer(S.SortBy, S.SortDesc));
-        return Grouping.Apply(l, S.GroupBy, S.SortBy, S.SortDesc);
+        return Grouping.Apply(l, S.GroupBy, S.SortBy, S.SortDesc, CanShowRecentAdded());
     }
 
     /// <summary>Re-applies filter and sort to the current folder, keeping the selection.</summary>
@@ -973,13 +1035,14 @@ public partial class MainWindow : Window
         if (S.ViewMode != "tree")
             foreach (var f in keep) if (view.Contains(f)) list.SelectedItems.Add(f);
         AfterViewChanged();
+        ScheduleRecentExpiry();
     }
 
     /// <summary>Puts one new item into the visible list at its sorted position.</summary>
     void InsertSorted(FileItem f)
     {
         if (!FilterItem(f)) return;
-        if (Grouping.Active(S.GroupBy)) { RefreshView(); return; }
+        if (Grouping.Active(S.GroupBy) || CanShowRecentAdded()) { RefreshView(); return; }
         var cmp = new ItemComparer(S.SortBy, S.SortDesc);
         int lo = 0, hi = view.Count;
         while (lo < hi) { int mid = (lo + hi) / 2; if (cmp.Compare(view[mid], f) < 0) lo = mid + 1; else hi = mid; }
@@ -1068,7 +1131,7 @@ public partial class MainWindow : Window
     void UpdateStatus()
     {
         int dirs = 0, files = 0;
-        foreach (var f in view) { if (f.IsDir) dirs++; else files++; }
+        foreach (var f in view) { if (f.IsGroupHeader) continue; if (f.IsDir) dirs++; else files++; }
         FolderCount.Text = dirs.ToString("N0");
         FileCount.Text = files.ToString("N0");
         UpdateSelText();
@@ -1220,6 +1283,11 @@ public partial class MainWindow : Window
         }
         if (paths.Count == 0) return;
 
+        bool needRefresh = false;
+        bool useGroups = Grouping.Active(S.GroupBy);
+        bool useRecent = CanShowRecentAdded();
+        var recentCutoff = useRecent ? Grouping.RecentAddedCutoff(DateTime.Now) : DateTime.MaxValue;
+
         foreach (var p in paths)
         {
             if (p.EndsWith(".orbit-part", StringComparison.Ordinal)) continue; // a copy in progress
@@ -1239,11 +1307,13 @@ public partial class MainWindow : Window
             index.TryGetValue(p, out var existing);
             if (info == null)
             {
+                seenAdded.Remove(p);
                 if (existing != null && !existing.IsRenaming)
                 {
                     items.Remove(existing);
-                    view.Remove(existing);
                     index.Remove(p);
+                    if (useGroups || useRecent) needRefresh = true;
+                    else view.Remove(existing);
                 }
                 continue;
             }
@@ -1255,19 +1325,40 @@ public partial class MainWindow : Window
             {
                 if (existing.IsRenaming) continue;
                 bool wasVisible = view.Contains(existing);
+                bool wasRecent = useRecent && Grouping.IsRecentAdded(existing, recentCutoff);
+                ApplySeenAdded(fresh);
                 existing.UpdateFrom(fresh);
-                if (wasVisible != FilterItem(existing)) { if (wasVisible) view.Remove(existing); else InsertSorted(existing); }
+                bool nowVisible = FilterItem(existing);
+                bool nowRecent = useRecent && Grouping.IsRecentAdded(existing, recentCutoff);
+                if (wasVisible != nowVisible)
+                {
+                    if (useGroups || useRecent) needRefresh = true;
+                    else if (wasVisible) view.Remove(existing);
+                    else InsertSorted(existing);
+                }
+                else if (nowVisible && wasRecent != nowRecent)
+                {
+                    needRefresh = true;
+                }
             }
             else
             {
+                var arrival = DateTime.Now;
+                seenAdded[fresh.FullPath] = arrival;
+                if (arrival > fresh.Added) fresh.SetAdded(arrival);
                 ApplyTags(fresh);
                 if (cutPaths.Contains(fresh.FullPath)) fresh.IsCut = true;
                 items.Add(fresh);
                 index[fresh.FullPath] = fresh;
-                InsertSorted(fresh);
+                if (FilterItem(fresh))
+                {
+                    if (useGroups || useRecent) needRefresh = true;
+                    else InsertSorted(fresh);
+                }
             }
         }
-        AfterViewChanged();
+        if (needRefresh) RefreshView();
+        else { AfterViewChanged(); ScheduleRecentExpiry(); }
         UpdateStatus();
     }
 

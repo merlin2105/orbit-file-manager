@@ -535,8 +535,14 @@ public partial class MainWindow
     {
         if (suppressSearch) return;
         searchText = (SearchBox.Text ?? "").Trim();
+        SearchClearBtn.IsVisible = !string.IsNullOrEmpty(SearchBox.Text);
         RefreshView();
         UpdateStatus();
+    }
+
+    void SearchClearBtn_Click(object sender, RoutedEventArgs e)
+    {
+        ClearSearch(true);
     }
 
     void SearchBox_KeyDown(object sender, KeyEventArgs e)
@@ -560,6 +566,7 @@ public partial class MainWindow
         SearchBox.Text = "";
         suppressSearch = false;
         searchText = "";
+        SearchClearBtn.IsVisible = false;
         if (!SearchBox.IsKeyboardFocusWithin) SearchBox.IsVisible = false;
         if (had) { RefreshView(); UpdateStatus(); }
         if (focusList) { SearchBox.IsVisible = false; FocusList(); }
@@ -609,6 +616,9 @@ public partial class MainWindow
         var hiddenLast = MI(Loc.T("Hidden items last"), null, () => SetHiddenLast(!S.HiddenLast));
         hiddenLast.IsTicked = S.HiddenLast;
         menu.Items.Add(hiddenLast);
+        var recentFirst = MI(Loc.T("Recently added first"), null, () => SetRecentAdded(!S.ShowRecentAdded, S.RecentAddedMinutes));
+        recentFirst.IsTicked = S.ShowRecentAdded;
+        menu.Items.Add(recentFirst);
         menu.Items.Add(new Separator());
         var group = new OrbitMenuItem(Loc.T("Group by"), null);
         foreach (var (id, label) in Grouping.Modes)

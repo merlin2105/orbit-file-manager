@@ -129,12 +129,26 @@
             </StackPanel>
           </ScrollViewer>
 
-          <Border Grid.Row="2" Margin="8,4"
+          <Border x:Name="FileActivityCard" Grid.Row="2" Margin="8,4"
                   CornerRadius="10" Background="{DynamicResource DropzoneBg}" BorderBrush="{DynamicResource LineBrush}"
-                  BorderThickness="1" Padding="10,8">
+                  BorderThickness="1" Padding="6,4">
             <StackPanel Spacing="6">
-              <Button Content="{local:Tr 'File operations'}" Click="ShowFileOperations" HorizontalAlignment="Stretch"/>
-              <ScrollViewer x:Name="FileActivityPanel" IsVisible="False" MaxHeight="120" VerticalScrollBarVisibility="Auto">
+              <Button x:Name="FileActivityBtn" Classes="side" Click="ShowFileOperations"
+                      Padding="6,5" CornerRadius="7" ToolTip.Tip="{local:Tr 'Activity'}">
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                             Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="6,0,2,0"/>
+                  <TextBlock x:Name="FileActivityBadge" DockPanel.Dock="Right" FontSize="11.5"
+                             Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="6,0,0,0" IsVisible="False"/>
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE8AB;" FontFamily="{StaticResource IconFont}" FontSize="13.5"
+                               Foreground="{DynamicResource SectionBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{local:Tr 'Activity'}" FontWeight="SemiBold" FontSize="12.5"
+                               Foreground="{DynamicResource SectionBrush}" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </DockPanel>
+              </Button>
+              <ScrollViewer x:Name="FileActivityPanel" IsVisible="False" MaxHeight="120" Margin="4,0,4,4" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="FileActivityRows" Spacing="8"/>
               </ScrollViewer>
             </StackPanel>
@@ -545,7 +559,14 @@
               <StackPanel Orientation="Horizontal">
                 <Button Classes="icon" Content="&#xE909;" FontSize="14" Click="FindEverywhere_Click" ToolTip.Tip="{local:Tr 'Search everywhere (Ctrl+K)'}"/>
                 <Button x:Name="SearchBtn" Classes="icon" Content="&#xE721;" FontSize="14" Click="SearchBtn_Click" ToolTip.Tip="{local:Tr 'Filter this folder (Ctrl+F)'}"/>
-                <TextBox x:Name="SearchBox" Classes="field" Width="220" Height="28" MinHeight="28" Margin="2,0,4,0" IsVisible="False"/>
+                <TextBox x:Name="SearchBox" Classes="field" Width="220" Height="28" MinHeight="28" Margin="2,0,4,0" IsVisible="False">
+                  <TextBox.InnerRightContent>
+                    <Button x:Name="SearchClearBtn" Classes="icon" Content="&#xE74D;" FontSize="13"
+                            Width="22" Height="22" MinWidth="22" MinHeight="22" Margin="0,0,2,0"
+                            Foreground="#F38BA8" VerticalAlignment="Center" Cursor="Hand"
+                            IsVisible="False" Click="SearchClearBtn_Click" ToolTip.Tip="{local:Tr 'Clear search'}"/>
+                  </TextBox.InnerRightContent>
+                </TextBox>
                 <ToggleButton x:Name="HiddenToggle" Classes="icon" Content="&#xE7B3;" FontSize="14" Click="HiddenToggle_Click" ToolTip.Tip="{local:Tr 'Show hidden items (Ctrl+H)'}"/>
               </StackPanel>
             </Border>

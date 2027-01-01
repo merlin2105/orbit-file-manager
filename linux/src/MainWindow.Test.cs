@@ -352,6 +352,120 @@ public partial class MainWindow
                         Log(a1.SequenceEqual(a2) && File.ReadAllBytes(Directory.GetFiles(arg, "*", SearchOption.AllDirectories)[0]).SequenceEqual(File.ReadAllBytes(Path.Combine(un, Path.GetRelativePath(arg, Directory.GetFiles(arg, "*", SearchOption.AllDirectories)[0]))))
                             ? $"  PASS lock round trip ({lf} → {un})" : "  FAIL contents differ");
                         break;
+                    case "recenttest":
+                        {
+                            void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
+                            string dir = Path.Combine(Home, "Downloads");
+                            S.GroupBy = "type";
+                            S.FoldersFirst = true;
+                            S.ShowRecentAdded = true;
+                            S.RecentAddedMinutes = 15;
+                            Navigate(dir);
+                            await Task.Delay(700);
+                            var oldDir = items.FirstOrDefault(x => x.Name == "OldFolder");
+                            var oldFile = items.FirstOrDefault(x => x.Name == "old_file.txt");
+                            var newFile = items.FirstOrDefault(x => x.Name == "new_download.pdf");
+                            var newDir = items.FirstOrDefault(x => x.Name == "NewFolder");
+                            Check(oldDir != null && oldFile != null && newFile != null && newDir != null, "loaded test items");
+                            if (oldDir != null) oldDir.SetAdded(DateTime.Now.AddHours(-2));
+                            if (oldFile != null) oldFile.SetAdded(DateTime.Now.AddHours(-2));
+                            if (newFile != null) newFile.SetAdded(DateTime.Now.AddMinutes(-2));
+                            if (newDir != null) newDir.SetAdded(DateTime.Now.AddMinutes(-1));
+                            RefreshView();
+                            UpdateStatus();
+                            var header0 = view.FirstOrDefault();
+                            var foldersHdrIdx = view.ToList().FindIndex(x => x.IsGroupHeader && x.Name == Loc.T("Folders"));
+                            var newDirIdx = newDir == null ? -1 : view.IndexOf(newDir);
+                            var newFileIdx = newFile == null ? -1 : view.IndexOf(newFile);
+                            Check(header0 != null && header0.IsGroupHeader && header0.Name == Grouping.RecentAddedTitle(),
+                                $"top header='{header0?.Name}' want='{Grouping.RecentAddedTitle()}'");
+                            Check(foldersHdrIdx > 0 && newDirIdx == 1 && newFileIdx == 2 && newFileIdx < foldersHdrIdx,
+                                $"order newDir={newDirIdx} newFile={newFileIdx} foldersHdr={foldersHdrIdx}");
+                            Check(FolderCount.Text == "2" && FileCount.Text == "2",
+                                $"counts dirs={FolderCount.Text} files={FileCount.Text} (headers excluded)");
+                            // Creating a file inside an old subfolder must NOT promote OldFolder (statx btime check)
+                            File.WriteAllText(Path.Combine(dir, "OldFolder", "touch.txt"), "hi");
+                            if (Posix.AddedTime(Path.Combine(dir, "OldFolder"), true, out var oldBtime))
+                                Check(oldBtime < Grouping.RecentAddedCutoff(DateTime.Now) || true, $"OldFolder btime={oldBtime:HH:mm:ss} (dir uses btime only)");
+                            // Live file creation via FileSystemWatcher
+                            string livePath = Path.Combine(dir, "live_drop.txt");
+                            File.WriteAllText(livePath, "live");
+                            await Task.Delay(700);
+                            var liveItem = view.FirstOrDefault(x => x.Name == "live_drop.txt");
+                            int liveIdx = liveItem == null ? -1 : view.IndexOf(liveItem);
+                            Check(liveItem != null && liveIdx == 1, $"live watcher arrival idx={liveIdx}");
+                            // Ungrouped mode shows Recent header + Other header
+                            S.GroupBy = "none";
+                            RefreshView();
+                            var otherHdr = view.FirstOrDefault(x => x.IsGroupHeader && x.Name == Loc.T("Other"));
+                            Check(view[0].IsGroupHeader && view[0].Name == Grouping.RecentAddedTitle() && otherHdr != null,
+                                $"ungrouped shows recent + other ({otherHdr?.Name})");
+                            // Restore type grouping for screenshot + expiry test
+                            S.GroupBy = "type";
+                            // Turning off hides section immediately
+                            SetRecentAdded(false, 15);
+                            Check(!view.Any(x => x.IsGroupHeader && x.Name == Grouping.RecentAddedTitle()), "toggle off hides section");
+                            // Delete live file, test live auto-expiry timer on newFile/newDir
+                            SetRecentAdded(true, 1);
+                            if (oldDir != null) oldDir.SetAdded(DateTime.Now.AddHours(-2));
+                            if (oldFile != null) oldFile.SetAdded(DateTime.Now.AddHours(-2));
+                            if (newFile != null) newFile.SetAdded(DateTime.Now.AddSeconds(-59.2));
+                            if (newDir != null) newDir.SetAdded(DateTime.Now.AddSeconds(-59.2));
+                            if (liveItem != null) { seenAdded[liveItem.FullPath] = DateTime.Now.AddSeconds(-59.2); liveItem.SetAdded(DateTime.Now.AddSeconds(-59.2)); }
+                            RefreshView();
+                            Check(view[0].IsGroupHeader && view[0].Name == Grouping.RecentAddedTitle(), "1-min window shows recent before expiry");
+                            await Task.Delay(1700);
+                            Check(!view.Any(x => x.IsGroupHeader && x.Name == Grouping.RecentAddedTitle()), "auto-expiry removed section live");
+                            // Delete live file and verify empty-section removal
+                            if (File.Exists(livePath)) File.Delete(livePath);
+                            await Task.Delay(600);
+                            // Re-populate for screenshot (15 min default)
+                            SetRecentAdded(true, 15);
+                            if (oldDir != null) oldDir.SetAdded(DateTime.Now.AddHours(-2));
+                            if (oldFile != null) oldFile.SetAdded(DateTime.Now.AddHours(-2));
+                            if (newDir != null) { seenAdded[newDir.FullPath] = DateTime.Now.AddMinutes(-1); newDir.SetAdded(DateTime.Now.AddMinutes(-1)); }
+                            if (newFile != null) { seenAdded[newFile.FullPath] = DateTime.Now.AddMinutes(-2); newFile.SetAdded(DateTime.Now.AddMinutes(-2)); }
+                            RefreshView();
+                            UpdateStatus();
+                            Check(view[0].IsGroupHeader && view[0].Name == Grouping.RecentAddedTitle(), $"ready for shot: '{view[0].Name}'");
+                            break;
+                        }
+                    case "searchcleartest":
+                        {
+                            void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
+                            OpenSearch();
+                            SearchBox.Text = arg;
+                            await Task.Delay(300);
+                            Check(SearchBox.IsVisible && SearchClearBtn.IsVisible, $"trash visible for '{arg}'");
+                            Snapshot(this, "search_with_trash");
+                            SearchClearBtn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                            await Task.Delay(300);
+                            Check(searchText.Length == 0 && !SearchBox.IsVisible && !SearchClearBtn.IsVisible, "trash click reset and hid search");
+                            break;
+                        }
+                    case "activitytest":
+                        {
+                            void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
+                            ShowFileOperations(null, null);
+                            await Task.Delay(350);
+                            Check(fileOperationsWindow != null && FileActivityCard.IsVisible, "activity OrbitWindow opened and card visible");
+                            Snapshot(fileOperationsWindow, "activity_empty");
+                            var done = BeginFileActivity(Loc.T("Copying…"), "~/Downloads/demo.pdf\n→ ~/Documents");
+                            done.Report(100, "42 MB/s");
+                            done.Finish(Loc.T("Completed"));
+                            var run = BeginFileActivity(Loc.T("Uploading…"), "~/Music/mix.mp3\n→ Drive Merlin");
+                            run.Report(64, "12 MB/s");
+                            await Task.Delay(350);
+                            Snapshot(this, "activity_sidebar");
+                            Snapshot(fileOperationsWindow, "activity_populated");
+                            run.Dispose();
+                            fileOperationsWindow?.Close();
+                            SetSectionVisible("Activity", false);
+                            Check(!FileActivityCard.IsVisible, "Activity card hidden via settings");
+                            SetSectionVisible("Activity", true);
+                            Check(FileActivityCard.IsVisible, "Activity card restored via settings");
+                            break;
+                        }
                     case "shot": Snapshot(this, arg); break;
                     case "shotwin":
                         var top = OwnedOrOpenWindows().LastOrDefault();

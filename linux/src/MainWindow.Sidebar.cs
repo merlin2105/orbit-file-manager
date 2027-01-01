@@ -14,8 +14,8 @@ public partial class MainWindow
 {
     public static readonly (string Id, string Label)[] SidebarSections =
     {
-        ("Bookmarks", Loc.T("Bookmarks")), ("Tags", Loc.T("Tags")), ("Drives", Loc.T("Drives")),
-        ("Network", Loc.T("Network")), ("Recent", Loc.T("Recent")), ("Dropzone", Loc.T("Dropzone")),
+        ("Bookmarks", "Bookmarks"), ("Tags", "Tags"), ("Drives", "Drives"),
+        ("Network", "Network"), ("Recent", "Recent"), ("Activity", "Activity"), ("Dropzone", "Dropzone"),
     };
 
     // ---------- section visibility ----------
@@ -24,7 +24,7 @@ public partial class MainWindow
         var map = new Dictionary<string, Control>
         {
             ["Bookmarks"] = SecBookmarks, ["Tags"] = SecTags, ["Drives"] = SecDrives,
-            ["Network"] = SecNetwork, ["Recent"] = SecRecent, ["Dropzone"] = DropzoneBorder,
+            ["Network"] = SecNetwork, ["Recent"] = SecRecent, ["Activity"] = FileActivityCard, ["Dropzone"] = DropzoneBorder,
         };
         foreach (var kv in map)
             kv.Value.IsVisible = !S.HiddenSections.Contains(kv.Key);
@@ -224,6 +224,13 @@ public partial class MainWindow
     internal void SetHiddenLast(bool on)
     {
         S.HiddenLast = on;
+        ApplySort();
+    }
+
+    internal void SetRecentAdded(bool on, int minutes)
+    {
+        S.ShowRecentAdded = on;
+        S.RecentAddedMinutes = Math.Clamp(minutes, 1, 1440);
         ApplySort();
     }
 

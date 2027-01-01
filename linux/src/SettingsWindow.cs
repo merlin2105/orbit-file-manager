@@ -499,7 +499,7 @@ public sealed class SettingsWindow : OrbitWindow
             var dock = new DockPanel();
             DockPanel.SetDock(check, Dock.Right);
             dock.Children.Add(check);
-            dock.Children.Add(new TextBlock { Text = Loc.T("Show") + " " + label, VerticalAlignment = VerticalAlignment.Center });
+            dock.Children.Add(new TextBlock { Text = Loc.T("Show") + " " + Loc.T(label), VerticalAlignment = VerticalAlignment.Center });
             sidebarRows.Children.Add(Ui.Row(dock, new Thickness(14, 9), new Thickness(0, 0, 0, 6)));
         }
         p.Children.Add(sidebarRows);
@@ -534,6 +534,39 @@ public sealed class SettingsWindow : OrbitWindow
         var hiddenLast = Ui.Check(null, S.HiddenLast);
         hiddenLast.Click += (_, _) => main.SetHiddenLast(hiddenLast.IsChecked == true);
         p.Children.Add(Ui.SettingRow(Loc.T("Hidden items last"), Loc.T("Hidden files and folders come after everything else."), hiddenLast));
+
+        var recentCheck = Ui.Check(null, S.ShowRecentAdded);
+        Control recentWindowRow = null;
+        recentCheck.Click += (_, _) =>
+        {
+            bool on = recentCheck.IsChecked == true;
+            if (recentWindowRow != null) recentWindowRow.Opacity = on ? 1 : 0.6;
+            main.SetRecentAdded(on, S.RecentAddedMinutes);
+        };
+        p.Children.Add(Ui.SettingRow(Loc.T("Recently added first"), Loc.T("Show newly added files and folders at the top, above Folders, for a limited time. Hidden when empty."), recentCheck));
+
+        var rw = new StackPanel();
+        var rwTop = new DockPanel();
+        var rwText = new TextBlock { Text = $"{S.RecentAddedMinutes} {Loc.T("min")}", FontWeight = FontWeight.SemiBold }.Brush(TextBlock.ForegroundProperty, "AccentBrush");
+        DockPanel.SetDock(rwText, Dock.Right);
+        rwTop.Children.Add(rwText);
+        rwTop.Children.Add(new TextBlock { Text = Loc.T("Time window") });
+        rw.Children.Add(rwTop);
+        var rwSlider = new Slider { Minimum = 1, Maximum = 120, Value = Math.Clamp(S.RecentAddedMinutes, 1, 120), SmallChange = 1, LargeChange = 5, TickFrequency = 1, IsSnapToTickEnabled = true, Margin = new Thickness(0, 6, 0, 0) };
+        rwSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty || !ready) return;
+            int mins = (int)Math.Round(rwSlider.Value);
+            rwText.Text = $"{mins} {Loc.T("min")}";
+            recentCheck.IsChecked = true;
+            if (recentWindowRow != null) recentWindowRow.Opacity = 1;
+            main.SetRecentAdded(true, mins);
+        };
+        rw.Children.Add(rwSlider);
+        rw.Children.Add(Ui.Sub(Loc.T("Items leave this section automatically once they reach this age."), new Thickness(0, 6, 0, 0)));
+        recentWindowRow = Ui.Row(rw);
+        recentWindowRow.Opacity = S.ShowRecentAdded ? 1 : 0.6;
+        p.Children.Add(recentWindowRow);
     }
 
     StackPanel customSectionsPanel;
