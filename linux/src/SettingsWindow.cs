@@ -384,7 +384,7 @@ public sealed class SettingsWindow : OrbitWindow
             nameRow.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
             stack.Children.Add(nameRow);
             var text = problem != null ? (id == IconPack.Custom ? problem : "Not installed — its icon file is missing from the icons folder.")
-                     : id == IconPack.Custom && !customUnset ? "Click to choose a different theme folder" : pack.Description;
+                     : id == IconPack.Custom && !customUnset ? "Click to choose a different theme folder" : Loc.T(pack.Description);
             stack.Children.Add(Ui.Sub(text));
 
             var card = new Border

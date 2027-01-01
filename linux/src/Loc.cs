@@ -183,6 +183,7 @@ public static class Loc
         ["How much of your desktop shows through. The sidebar is a little clearer than the file list so names stay easy to read."] = "Wie stark der Desktop durchscheint. Die Seitenleiste ist etwas klarer als die Dateiliste, damit Namen gut lesbar bleiben.",
         ["HTML page"] = "HTML-Seite",
         ["Icon pack"] = "Icon-Paket",
+        ["Orbit Glass — original dark glass icons with luminous gradients"] = "Orbit Glass — eigene dunkle Glas-Icons mit leuchtenden Verläufen",
         ["Icon theme"] = "Icon-Theme",
         ["Icons"] = "Icons",
         ["Icons and theme…"] = "Icons und Theme…",

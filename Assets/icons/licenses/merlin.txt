@@ -1,0 +1,6 @@
+Merlin (Orbit Glass) Icon Pack
+===============================
+
+100% original vector icons designed specifically for Orbit File Browser.
+Source generator: Icons_merlin/generate_icons.py
+License: MIT (same license as Orbit File Browser).

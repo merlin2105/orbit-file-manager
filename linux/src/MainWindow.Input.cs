@@ -417,7 +417,7 @@ public partial class MainWindow
     {
         if (current == null) return;
         AddressBox.Text = IsTag(current.Path) ? "" : current.Path;
-        CrumbScroll.IsVisible = false;
+        CrumbFrame.IsVisible = false;
         AddressBox.IsVisible = true;
         Dispatcher.UIThread.Post(() => { AddressBox.Focus(); AddressBox.SelectAll(); }, DispatcherPriority.Input);
     }
@@ -425,7 +425,7 @@ public partial class MainWindow
     void EndEditAddress()
     {
         AddressBox.IsVisible = false;
-        CrumbScroll.IsVisible = true;
+        CrumbFrame.IsVisible = true;
     }
 
     void AddressBox_KeyDown(object sender, KeyEventArgs e)

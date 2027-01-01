@@ -73,7 +73,7 @@ public sealed class AppSettings
     /// <summary>Order of the Places entries after a drag &amp; drop (place:&lt;path&gt;, pin:&lt;path&gt;, trash).</summary>
     public List<string> PlacesOrder { get; set; } = new();
     public Dictionary<string, string> Keymap { get; set; } = new();
-    public string IconPack { get; set; } = Orbit.IconPack.Material;
+    public string IconPack { get; set; } = Orbit.IconPack.Merlin;
     public string CustomIconTheme { get; set; }
     public bool PackThumbnails { get; set; } = true;
     /// <summary>Grid view shows the desktop's 3D preview for STL, OBJ, 3MF and similar files.</summary>
@@ -189,7 +189,7 @@ public sealed class AppSettings
         Theme = Orbit.Themes.Find(Theme).Name;
         Transparency = Math.Clamp(Transparency, 5, 90);
         RecentAddedMinutes = Math.Clamp(RecentAddedMinutes, 1, 1440);
-        if (Orbit.IconPack.Find(IconPack) == null) IconPack = Orbit.IconPack.Material;
+        if (Orbit.IconPack.Find(IconPack) == null) IconPack = Orbit.IconPack.Merlin;
         var tags = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         if (Tags != null)
             foreach (var kv in Tags)

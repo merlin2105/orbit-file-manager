@@ -1,0 +1,22 @@
+[Icon Theme]
+Name=Icons_merlin
+Comment=Original Orbit Glass icon theme built for Orbit File Browser
+DisplayDepth=32
+Example=folder
+FollowsColorScheme=false
+
+Directories=places/64,mimetypes/64
+
+[places/64]
+Context=Places
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256
+
+[mimetypes/64]
+Context=MimeTypes
+Size=64
+Type=Scalable
+MinSize=16
+MaxSize=256

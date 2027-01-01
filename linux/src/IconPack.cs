@@ -19,6 +19,7 @@ namespace Orbit;
 public static class IconPack
 {
     public const string System = "system";
+    public const string Merlin = "merlin";
     public const string Material = "material";
     public const string Custom = "custom";
 
@@ -27,6 +28,7 @@ public static class IconPack
     public static readonly Info[] All =
     {
         new(System, "System", "Your desktop's own icon theme and thumbnails"),
+        new(Merlin, "Merlin", "Orbit Glass — original dark glass icons with luminous gradients", "merlin.json"),
         new(Material, "Material", "Material Icon Theme — 1,100+ colourful file and folder icons"),
         new("papirus", "Papirus", "The popular Linux icon theme — flat, colourful folders and file types", "papirus.json"),
         new("adwaita", "Adwaita", "GNOME's default icons — calm and simple", "adwaita.json"),
@@ -48,14 +50,14 @@ public static class IconPack
     static readonly ConcurrentDictionary<string, Pack> packs = new();
     static readonly ConcurrentDictionary<string, Bitmap> rendered = new();
 
-    public static string ActiveId => AppSettings.Current.IconPack ?? Material;
+    public static string ActiveId => AppSettings.Current.IconPack ?? Merlin;
     public static bool IsActive => ActiveId != System;
     /// <summary>True when icons are drawn in the theme's colours, so they must be redrawn when the theme changes.</summary>
     public static bool Tinted => Find(ActiveId)?.Tint == true;
 
     public static string IconsDir => Path.Combine(AppContext.BaseDirectory, "icons");
 
-    static Pack Get(string id) => packs.GetOrAdd(id ?? Material, Load);
+    static Pack Get(string id) => packs.GetOrAdd(id ?? Merlin, Load);
 
     static Pack Load(string id)
     {

@@ -18,3 +18,6 @@ packaging/**/AppPackages/
 packaging/**/BundleArtifacts/
 packaging/**/Package.StoreAssociation.xml
 *.pfx
+
+# Local icon comparison sheet (embeds third-party SVGs from ~/.local/share/icons/merlin_new)
+Icons_merlin/compare.html

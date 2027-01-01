@@ -232,21 +232,24 @@
               <Button x:Name="StarBtn" Classes="icon" Content="&#xE734;" Click="Star_Click" ToolTip.Tip="{local:Tr 'Bookmark this folder (Ctrl+D)'}" Margin="2,0,0,0"/>
             </StackPanel>
             <Grid x:Name="AddressArea" Grid.Column="1" Margin="10,0,6,0" Height="34" Background="Transparent" Cursor="IBeam">
-              <ScrollViewer x:Name="CrumbScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Cursor="Arrow" HorizontalAlignment="Left">
-                <ItemsControl ItemsSource="{Binding Crumbs}" VerticalAlignment="Center">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="local:Crumb">
-                      <StackPanel Orientation="Horizontal">
-                        <Button Classes="crumb" Content="{Binding Name}" Click="Crumb_Click" Tag="{Binding}" DragDrop.AllowDrop="True"/>
-                        <Button Classes="icon crumbChev" Content="&#xE76C;" Click="CrumbChevron_Click" Tag="{Binding}" ToolTip.Tip="Subfolders" IsVisible="{Binding HasChevron}"/>
-                      </StackPanel>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
+              <Border x:Name="CrumbFrame" CornerRadius="6" BorderThickness="1" Padding="4,0"
+                      Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource HoverBorderBrush}" Cursor="IBeam">
+                <ScrollViewer x:Name="CrumbScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Cursor="Arrow" HorizontalAlignment="Left">
+                  <ItemsControl ItemsSource="{Binding Crumbs}" VerticalAlignment="Center">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="local:Crumb">
+                        <StackPanel Orientation="Horizontal">
+                          <Button Classes="crumb" Content="{Binding Name}" Click="Crumb_Click" Tag="{Binding}" DragDrop.AllowDrop="True"/>
+                          <Button Classes="icon crumbChev" Content="&#xE76C;" Click="CrumbChevron_Click" Tag="{Binding}" ToolTip.Tip="Subfolders" IsVisible="{Binding HasChevron}"/>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </Border>
               <TextBox x:Name="AddressBox" Classes="field" IsVisible="False" Cursor="IBeam"/>
             </Grid>
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
