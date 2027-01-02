@@ -10,7 +10,7 @@ the icon packs in `../Assets`.
 
 ## Install
 
-For a full step-by-step guide (checking the download, PATH, default app, helpers for each distro) see [Install › Linux](../README.md#linux) in the main README. In short: download `Orbit-<version>-linux-x64.tar.gz` from the [Releases page](https://github.com/danny19862025/orbit-file-manager/releases/latest), then:
+For a full step-by-step guide (checking the download, PATH, default app, helpers for each distro) see [Install › Linux](../README.md#linux) in the main README. In short: download `Orbit-<version>-linux-x64.tar.gz` from the [Releases page](https://github.com/merlin2105/orbit-file-manager/releases/latest), then:
 
 ```sh
 tar xf Orbit-*-linux-x64.tar.gz
@@ -31,8 +31,10 @@ Everything Orbit needs is inside the download (no .NET to install). `./uninstall
 | `mpv` | Playing videos and music inside Quick preview |
 | `ffmpeg` | Video thumbnails, video / audio conversion, HEIC / AVIF pictures |
 | `poppler` (`pdftoppm`, `pdfinfo`) | PDF previews and thumbnails |
-| `imagemagick` | Converting pictures to TIFF / BMP / GIF |
-| `rclone` + `fuse3` | Mounting Google Drive / Dropbox as a folder |
+| `imagemagick` | Converting pictures to TIFF / BMP / GIF, rotating and cropping them in the preview |
+| `rclone` + `fuse3` | Mounting Google Drive, Dropbox and other cloud services as a folder |
+| `tesseract` + language data | Finding text in screenshots (offline text search) |
+| `git` | Branch and status dots inside repositories |
 | `kdeconnect` | Share › Send to your phone |
 
 ## What's different from Windows

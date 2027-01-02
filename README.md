@@ -5,11 +5,11 @@
 **A fast, modern file manager for Windows 10 and 11 — and Linux.**
 Tabs, four views, instant search, previews, archives, split panes, network drives, themes and icon packs — in one calm, keyboard-friendly window.
 
-[**🌐 Visit the Orbit Website**](https://danny19862025.github.io/orbit-file-manager/) · **⬇ Download:** [**Microsoft Store**](https://apps.microsoft.com/detail/9PJ3HSP7FZHP?hl=en-us&gl=AU&ocid=pdpshare) · [**Windows**](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/OrbitSetup-1.0.11.exe) · [**Linux**](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/Orbit-1.0.11-linux-x64.tar.gz) · [all releases](https://github.com/danny19862025/orbit-file-manager/releases/latest) · [Report a bug](https://github.com/danny19862025/orbit-file-manager/issues) · [Buy me a coffee](https://buymeacoffee.com/danny1986)
+[**🌐 Visit the Orbit Website**](https://danny19862025.github.io/orbit-file-manager/) · **⬇ Download:** [**Microsoft Store**](https://apps.microsoft.com/detail/9PJ3HSP7FZHP?hl=en-us&gl=AU&ocid=pdpshare) · [**Windows**](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/OrbitSetup-1.0.11.exe) · [**Linux**](https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.17-linux-x64.tar.gz) · [all releases](https://github.com/danny19862025/orbit-file-manager/releases/latest) · [Report a bug](https://github.com/danny19862025/orbit-file-manager/issues) · [Buy me a coffee](https://buymeacoffee.com/danny1986)
 
-> **Dieser Fork** (`merlin2105/orbit-file-manager`) basiert auf Orbit **1.0.11** und erweitert die **Linux-Version** um eine deutsche Oberfläche, Dolphin-Komfort, Zoom in allen Ansichten, Undo, Finder-artiges Drag & Drop und mehr. Die Windows-App bleibt unverändert. → [Was dieser Fork zusätzlich eingebaut hat](#was-dieser-fork-zusätzlich-eingebaut-hat-linux)
+> **Dieser Fork** (`merlin2105/orbit-file-manager`) basiert auf Orbit **1.0.11** und erweitert die **Linux-Version** um eine deutsche Oberfläche, Dolphin-Komfort, Zoom in allen Ansichten, Undo, Finder-artiges Drag & Drop und mehr. Die Windows-App bleibt unverändert. → [Was dieser Fork zusätzlich eingebaut hat](#was-dieser-fork-zusätzlich-eingebaut-hat-linux) · [Alle Änderungen](CHANGELOG.md) · [Downloads](https://github.com/merlin2105/orbit-file-manager/releases)
 
-> **This fork** (`merlin2105/orbit-file-manager`) is based on Orbit **1.0.11** and extends the **Linux version** with a German UI, Dolphin-style conveniences, zoom in every view, undo, Finder-style drag & drop and more. The Windows app is unchanged. → [What this fork adds](#what-this-fork-adds-linux) · [Deutsch](#was-dieser-fork-zusätzlich-eingebaut-hat-linux)
+> **This fork** (`merlin2105/orbit-file-manager`) is based on Orbit **1.0.11** and extends the **Linux version** with a German UI, Dolphin-style conveniences, zoom in every view, undo, Finder-style drag & drop and more. The Windows app is unchanged. → [What this fork adds](#what-this-fork-adds-linux) · [Changelog](CHANGELOG.md) · [Downloads](https://github.com/merlin2105/orbit-file-manager/releases) · [Deutsch](#was-dieser-fork-zusätzlich-eingebaut-hat-linux)
 
 ![Orbit](docs/screenshots/main-grid.png)
 
@@ -136,14 +136,14 @@ Orbit is free. Every download contains everything Orbit needs — you **don't** 
 
 ### Which file do I need?
 
-All files are on the [Releases page](https://github.com/danny19862025/orbit-file-manager/releases/latest):
+The Linux file is on [this fork's Releases page](https://github.com/merlin2105/orbit-file-manager/releases/latest), the Windows files are on the [original project's](https://github.com/danny19862025/orbit-file-manager/releases/latest):
 
 | Your computer | Download | What it is |
 |---|---|---|
 | Windows 10 / 11 | **[Microsoft Store](https://apps.microsoft.com/detail/9PJ3HSP7FZHP?hl=en-us&gl=AU&ocid=pdpshare)** | One-click install & automatic updates from the Microsoft Store — **recommended**. |
 | Windows 10 / 11 | **[`OrbitSetup-1.0.11.exe`](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/OrbitSetup-1.0.11.exe)** | Standalone per-user Windows installer. |
 | Windows 10 / 11 | [`Orbit-1.0.11-win-x64.zip`](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/Orbit-1.0.11-win-x64.zip) | Portable copy: unzip anywhere and run `Orbit.exe`. Nothing is installed. |
-| Linux (64-bit) | **[`Orbit-1.0.11-linux-x64.tar.gz`](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/Orbit-1.0.11-linux-x64.tar.gz)** | Linux package with an install script. |
+| Linux (64-bit) | **[`Orbit-1.0.17-linux-x64.tar.gz`](https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.17-linux-x64.tar.gz)** | Linux package with an install script. |
 | Any | [`SHA256SUMS.txt`](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/SHA256SUMS.txt) | Checksums, if you want to check your download wasn't damaged or changed. |
 
 ### Windows — step by step
@@ -199,24 +199,24 @@ Wayland or X11 (Orbit uses XWayland on Wayland). No root / `sudo` needed for Orb
    uname -m
    ```
    It should print `x86_64`. (ARM computers such as a Raspberry Pi print `aarch64`; there's no ARM download yet — see [Build from source](#build-from-source).)
-2. **Download the package** — either click [`Orbit-1.0.11-linux-x64.tar.gz`](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/Orbit-1.0.11-linux-x64.tar.gz) (it's saved to `~/Downloads`), or in the terminal:
+2. **Download the package** — either click [`Orbit-1.0.17-linux-x64.tar.gz`](https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.17-linux-x64.tar.gz) (it's saved to `~/Downloads`), or in the terminal:
    ```sh
    cd ~/Downloads
-   wget https://github.com/danny19862025/orbit-file-manager/releases/latest/download/Orbit-1.0.11-linux-x64.tar.gz
+   wget https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.17-linux-x64.tar.gz
    ```
    (No `wget`? Use `curl -LO <same address>` instead.)
 3. *(Optional)* **Check the download:**
    ```sh
    cd ~/Downloads
-   wget https://github.com/danny19862025/orbit-file-manager/releases/latest/download/SHA256SUMS.txt
-   sha256sum -c --ignore-missing SHA256SUMS.txt
+   wget https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.17-linux-x64.tar.gz.sha256
+   sha256sum -c Orbit-1.0.17-linux-x64.tar.gz.sha256
    ```
-   It should print `Orbit-1.0.11-linux-x64.tar.gz: OK`.
+   It should print `Orbit-1.0.17-linux-x64.tar.gz: OK`.
 4. **Unpack it:**
    ```sh
    cd ~/Downloads
-   tar xf Orbit-1.0.11-linux-x64.tar.gz
-   cd Orbit-1.0.11-linux-x64
+   tar xf Orbit-1.0.17-linux-x64.tar.gz
+   cd Orbit-1.0.17-linux-x64
    ```
    (Or right-click the file in your file manager › *Extract here*, then open a terminal in the new folder.)
 5. **Install it:**
@@ -249,15 +249,16 @@ Wayland or X11 (Orbit uses XWayland on Wayland). No root / `sudo` needed for Orb
    | `mpv` | Playing videos and music inside Quick preview |
    | `ffmpeg` | Video thumbnails, video / audio conversion, HEIC / AVIF pictures |
    | `poppler` (`pdftoppm`) | PDF previews and thumbnails |
-   | `imagemagick` | Converting pictures to TIFF / BMP / GIF |
+   | `imagemagick` | Converting pictures to TIFF / BMP / GIF, rotating and cropping them in the preview |
    | `gvfs` + `gvfs-smb` | SMB / Samba (Windows shares, NAS) and WebDAV |
    | `udisks2` | Opening and ejecting USB drives, mounting ISO images |
-   | `rclone` + `fuse3` | Mounting Google Drive / Dropbox as a folder |
+   | `rclone` + `fuse3` | Mounting Google Drive, Dropbox and other cloud services as a folder |
+   | `tesseract` + language data | Finding text in screenshots (offline text search) |
 
    One command installs them all:
-   - **Arch, Manjaro, EndeavourOS:** `sudo pacman -S --needed mpv ffmpeg poppler imagemagick gvfs gvfs-smb udisks2 rclone fuse3`
-   - **Debian, Ubuntu, Linux Mint, Pop!_OS:** `sudo apt install mpv ffmpeg poppler-utils imagemagick gvfs-backends udisks2 rclone fuse3`
-   - **Fedora:** `sudo dnf install mpv ffmpeg-free poppler-utils ImageMagick gvfs-smb udisks2 rclone fuse3`
+   - **Arch, Manjaro, EndeavourOS:** `sudo pacman -S --needed mpv ffmpeg poppler imagemagick gvfs gvfs-smb udisks2 rclone fuse3 tesseract tesseract-data-eng tesseract-data-deu`
+   - **Debian, Ubuntu, Linux Mint, Pop!_OS:** `sudo apt install mpv ffmpeg poppler-utils imagemagick gvfs-backends udisks2 rclone fuse3 tesseract-ocr tesseract-ocr-deu`
+   - **Fedora:** `sudo dnf install mpv ffmpeg-free poppler-utils ImageMagick gvfs-smb udisks2 rclone fuse3 tesseract tesseract-langpack-deu`
    - **Gentoo:** `sudo emerge --ask --noreplace media-video/mpv media-video/ffmpeg app-text/poppler media-gfx/imagemagick gnome-base/gvfs sys-fs/udisks net-misc/rclone sys-fs/fuse:3` (build gvfs with the `samba` and `udisks` USE flags)
 
 Your settings are saved in `~/.config/Orbit/settings.json` — the same format as on Windows — and folders locked with a password open on either system.

@@ -28,3 +28,20 @@ this repository and reach users through a normal installation.
    developer's own settings. `install.sh` ends running Orbit processes, so use a separate PID namespace (`bwrap`).
 3. Reproduce the original problem there and check that it is gone.
 4. Tell the user what was tested this way and what was not.
+
+## Publishing a new version of the fork
+
+Publish only when the user asks for it, and only to `merlin2105/orbit-file-manager` (remote `fork`). Every release
+documents **everything** that changed since the previous one:
+
+1. Go through all commits since the last release tag (`git log v<last>..main`), not just the latest change. For commits
+   without a description, read the diff.
+2. Add a section to `CHANGELOG.md` at the top, in German and English, written for users: new, improved, fixed,
+   limits and optional helpers.
+3. Raise `<Version>` in `linux/Orbit.Linux.csproj` and the Linux file names and download links in `README.md`.
+4. Check the changes for passwords, tokens and private data, then test a clean installation as described above.
+5. Commit, push `main`, tag `v<version>`, and create the GitHub release with the archive, its `.sha256` file and the
+   same text as in `CHANGELOG.md`.
+6. Download the published archive again and check its checksum, and that the release is marked as latest (Orbit's
+   update check uses that).
+7. If an older release is missing its notes, add them afterwards, in `CHANGELOG.md` and on the release itself.
