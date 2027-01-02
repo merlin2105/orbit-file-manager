@@ -53,14 +53,16 @@ public static class Ui
     }
 
     /// <summary>A row with a control on the right and a title (+ optional subtitle) on the left.</summary>
-    public static Border SettingRow(string title, string sub, Control right)
+    public static Border SettingRow(string title, string sub, Control right, Control info = null)
     {
         var dock = new DockPanel();
         right.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(right, Dock.Right);
         dock.Children.Add(right);
         var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        left.Children.Add(new TextBlock { Text = title });
+        var head = new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center };
+        if (info == null) left.Children.Add(head);
+        else left.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { head, info } });
         if (sub != null) left.Children.Add(Sub(sub));
         dock.Children.Add(left);
         return Row(dock);

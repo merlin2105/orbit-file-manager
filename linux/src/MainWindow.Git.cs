@@ -26,10 +26,30 @@ public partial class MainWindow
         int Staged,
         int Conflict,
         Dictionary<string, string> StatusByRelPath,
+        HashSet<string> Deleted,
         DateTime FetchedUtc);
 
     readonly Dictionary<string, GitRepoState> gitCache = new(StringComparer.Ordinal);
     int gitVersion;
+    DispatcherTimer gitTimer;
+
+    /// <summary>Files in the open folder changed: read the status again once things have been quiet for a moment.</summary>
+    void RefreshGitStatusSoon()
+    {
+        if (!S.ShowGitStatus) return;
+        if (gitTimer == null)
+        {
+            gitTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            gitTimer.Tick += (_, _) =>
+            {
+                gitTimer.Stop();
+                gitCache.Clear();
+                RefreshGitStatusAsync(current?.Path);
+            };
+        }
+        gitTimer.Stop();
+        gitTimer.Start();
+    }
 
     internal void SetShowGitStatus(bool on)
     {
@@ -118,14 +138,17 @@ public partial class MainWindow
 
         // Aggregate status upward to immediate entries in the currently displayed folder
         var entryStatuses = new Dictionary<string, string>(StringComparer.Ordinal);
+        var inside = new Dictionary<string, List<(string Path, string Status, bool Deleted)>>(StringComparer.Ordinal);
         string relFolder;
         try { relFolder = Path.GetRelativePath(state.Root, folderPath); }
         catch { relFolder = "."; }
         if (relFolder == ".") relFolder = "";
         else relFolder = relFolder.Replace('\\', '/').Trim('/') + "/";
 
+        bool insideNew = false; // git names only the topmost new folder, not what is in it
         foreach (var (relPath, st) in state.StatusByRelPath)
         {
+            if (st == "untracked" && relFolder.StartsWith(relPath + "/", StringComparison.Ordinal)) insideNew = true;
             if (relFolder.Length > 0 && !relPath.StartsWith(relFolder, StringComparison.Ordinal)) continue;
             var rest = relPath[relFolder.Length..];
             if (rest.Length == 0) continue;
@@ -133,13 +156,50 @@ public partial class MainWindow
             var childName = slash >= 0 ? rest[..slash] : rest;
             if (!entryStatuses.TryGetValue(childName, out var prev) || StatusPriority(st) > StatusPriority(prev))
                 entryStatuses[childName] = st;
+            if (slash < 0) continue;
+            if (!inside.TryGetValue(childName, out var list)) inside[childName] = list = new();
+            list.Add((rest[(slash + 1)..], st, state.Deleted.Contains(relPath)));
         }
 
         foreach (var f in targetItems ?? items)
         {
             if (f.IsGroupHeader) continue;
-            f.SetGitStatus(entryStatuses.TryGetValue(f.Name, out var st) ? st : null);
+            if (entryStatuses.TryGetValue(f.Name, out var st)) f.SetGitStatus(st, GitTip(st, inside.GetValueOrDefault(f.Name)));
+            else if (insideNew) f.SetGitStatus("untracked", Loc.T("Git: untracked") + "\n" + Loc.T("Is in a new folder that Git doesn't track yet."));
+            else f.SetGitStatus(null);
         }
+    }
+
+    /// <summary>Why an item has its dot. For a folder: how many files inside have which status, and the first few of them.</summary>
+    static string GitTip(string st, List<(string Path, string Status, bool Deleted)> files)
+    {
+        var (title, why) = st switch
+        {
+            "conflict" => ("Git: conflict", "Two versions contradict each other and have to be merged by hand."),
+            "modified" => ("Git: modified", "Changed since the last commit and not staged yet."),
+            "staged" => ("Git: staged", "Will be part of the next commit (git add)."),
+            _ => ("Git: untracked", "Git doesn't track this file or folder yet."),
+        };
+        if (files == null) return Loc.T(title) + "\n" + Loc.T(why);
+
+        var counts = new List<string>();
+        void Count(string text, Func<(string Path, string Status, bool Deleted), bool> which)
+        {
+            int n = files.Count(which);
+            if (n > 0) counts.Add(string.Format(Loc.T(text), n));
+        }
+        Count("{0} conflicts", x => x.Status == "conflict");
+        Count("{0} modified", x => x.Status == "modified" && !x.Deleted);
+        Count("{0} deleted", x => x.Status == "modified" && x.Deleted);
+        Count("{0} staged", x => x.Status == "staged");
+        Count("{0} untracked", x => x.Status == "untracked");
+
+        const int max = 8;
+        var lines = new List<string> { Loc.T(title), Loc.T("In this folder:") + " " + string.Join(" · ", counts), "" };
+        foreach (var x in files.OrderByDescending(x => StatusPriority(x.Status)).ThenBy(x => x.Path, StringComparer.CurrentCultureIgnoreCase).Take(max))
+            lines.Add($"{x.Path}  ({Loc.T(x.Deleted ? "deleted" : x.Status)})");
+        if (files.Count > max) lines.Add(string.Format(Loc.T("… and {0} more"), files.Count - max));
+        return string.Join("\n", lines);
     }
 
     static int StatusPriority(string st) => st switch
@@ -183,10 +243,15 @@ public partial class MainWindow
             psi.ArgumentList.Add("-C");
             psi.ArgumentList.Add(repoRoot);
             psi.ArgumentList.Add("--no-optional-locks");
+            // a repository's own config may name a program here, which must not run just because its folder is opened
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add("core.fsmonitor=false");
             psi.ArgumentList.Add("status");
             psi.ArgumentList.Add("--porcelain=v2");
             psi.ArgumentList.Add("--branch");
             psi.ArgumentList.Add("--untracked-files=normal");
+            psi.ArgumentList.Add("-z"); // names as they are; otherwise git escapes umlauts and other special characters
+            psi.StandardOutputEncoding = System.Text.Encoding.UTF8;
             using var p = Process.Start(psi);
             if (p == null) return null;
             var output = p.StandardOutput.ReadToEnd();
@@ -200,6 +265,7 @@ public partial class MainWindow
             string branch = "HEAD";
             int ahead = 0, behind = 0, modified = 0, untracked = 0, staged = 0, conflict = 0;
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            var deleted = new HashSet<string>(StringComparer.Ordinal);
             void SetPath(string rel, string st)
             {
                 rel = rel.Replace('\\', '/').TrimStart('/');
@@ -208,9 +274,10 @@ public partial class MainWindow
                     map[rel] = st;
             }
 
-            foreach (var raw in output.Split('\n'))
+            var records = output.Split('\0');
+            for (int i = 0; i < records.Length; i++)
             {
-                var line = raw.TrimEnd('\r');
+                var line = records[i];
                 if (line.Length == 0) continue;
                 if (line.StartsWith("# branch.head ", StringComparison.Ordinal))
                 {
@@ -243,15 +310,16 @@ public partial class MainWindow
                     var xy = parts[1];
                     bool idxChanged = xy.Length > 0 && xy[0] != '.';
                     bool wtChanged = xy.Length > 1 && xy[1] != '.';
+                    if (xy.Contains('D')) deleted.Add(parts[8]);
                     if (wtChanged) { modified++; SetPath(parts[8], "modified"); }
                     else if (idxChanged) { staged++; SetPath(parts[8], "staged"); }
                 }
                 else if (line.StartsWith("2 ", StringComparison.Ordinal))
                 {
+                    i++; // the next record is the old name
                     var parts = line.Split(' ', 10);
                     if (parts.Length < 10) continue;
-                    var tab = parts[9].IndexOf('\t');
-                    var rel = tab >= 0 ? parts[9][..tab] : parts[9];
+                    var rel = parts[9];
                     var xy = parts[1];
                     bool wtChanged = xy.Length > 1 && xy[1] != '.';
                     if (wtChanged) { modified++; SetPath(rel, "modified"); }
@@ -259,7 +327,7 @@ public partial class MainWindow
                 }
             }
 
-            return new GitRepoState(repoRoot, branch, ahead, behind, modified, untracked, staged, conflict, map, DateTime.UtcNow);
+            return new GitRepoState(repoRoot, branch, ahead, behind, modified, untracked, staged, conflict, map, deleted, DateTime.UtcNow);
         }
         catch { return null; }
     }

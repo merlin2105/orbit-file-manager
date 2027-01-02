@@ -314,6 +314,25 @@ public partial class MainWindow
                         if (btn != null) btn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); else Log("  FAIL no button " + arg);
                         break;
                     case "toast": Toast(arg); break;
+                    case "gitdots": // "name=tip, …" of every item with a Git dot
+                        var dots = string.Join(", ", items.Where(x => x.HasGitStatus).OrderBy(x => x.Name, StringComparer.Ordinal).Select(x => x.Name + "=" + x.GitStatusTip.Split('\n')[0]));
+                        Log((dots == arg ? "  PASS dots " : "  FAIL dots ") + dots);
+                        break;
+                    case "gittip": // opens the hover text of an item's Git dot, after checking that the pointer would really hit the dot
+                        var dot = ActiveList.GetVisualDescendants().OfType<Border>().FirstOrDefault(x => x.IsEffectivelyVisible && x.DataContext is FileItem { HasGitStatus: true } d && d.Name == arg && ToolTip.GetTip(x) as string == d.GitStatusTip);
+                        if (dot == null) { Log("  FAIL no dot " + arg); break; }
+                        var dotHit = this.InputHitTest(dot.TranslatePoint(new Point(2, dot.Bounds.Height / 2), this).Value) as Visual;
+                        Log((dotHit != null && (dotHit == dot || dot.IsVisualAncestorOf(dotHit)) ? "  PASS " : "  FAIL ") + "pointer hits the dot: " + ((string)ToolTip.GetTip(dot)).Replace("\n", " | "));
+                        var whole = dot.GetVisualAncestors().OfType<Control>().First(x => ToolTip.GetTip(x) is string);
+                        Log((((string)ToolTip.GetTip(whole)).EndsWith("\n\n" + ToolTip.GetTip(dot)) ? "  PASS " : "  FAIL ") + "the item's own hover text has it too");
+                        ToolTip.SetIsOpen(whole, true);
+                        break;
+                    case "flyout": // opens the flyout of the first settings button with this glyph
+                        var fb = OwnedOrOpenWindows().OfType<SettingsWindow>().SelectMany(w => w.GetVisualDescendants()).OfType<Button>().FirstOrDefault(x => (x.Content as string) == arg && x.Flyout != null);
+                        fb?.BringIntoView();
+                        await Task.Delay(300);
+                        if (fb != null) fb.Flyout.ShowAt(fb); else Log("  FAIL no flyout " + arg);
+                        break;
                     case "settab":
                         var sw = OwnedOrOpenWindows().OfType<SettingsWindow>().FirstOrDefault();
                         var rb = sw?.GetVisualDescendants().OfType<RadioButton>().FirstOrDefault(x => (x.Content as string) == arg);

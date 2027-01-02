@@ -580,8 +580,43 @@ public sealed class SettingsWindow : OrbitWindow
         gitCheck.Click += (_, _) => main.SetShowGitStatus(gitCheck.IsChecked == true);
         p.Children.Add(Ui.SettingRow(
             Loc.T("Show Git status"),
-            Loc.T("Shows the local Git branch and subtle status dots (modified, untracked, ahead) inside repositories. Works locally — no GitHub login needed."),
-            gitCheck));
+            Loc.T("Shows the current branch and coloured status dots on files and folders inside Git repositories. Works locally — no GitHub login needed."),
+            gitCheck, GitInfoButton()));
+    }
+
+    /// <summary>The "i" next to "Show Git status": what each dot colour means.</summary>
+    static Button GitInfoButton()
+    {
+        var box = new StackPanel { Width = 400, Spacing = 10 };
+        box.Children.Add(Ui.Text(Loc.T("What the dots mean"), 13.5, FontWeight.SemiBold));
+        void Add(IBrush dot, string name, string text)
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("20,*") };
+            row.Children.Add(new Avalonia.Controls.Shapes.Ellipse
+            {
+                Width = 9, Height = 9, Fill = dot, Margin = new Thickness(0, 5, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            });
+            var words = new StackPanel { Children = { Ui.Text(Loc.T(name)), Ui.Sub(Loc.T(text)) } };
+            Grid.SetColumn(words, 1);
+            row.Children.Add(words);
+            box.Children.Add(row);
+        }
+        Add(FileItem.GitModBrush, "Modified", "Changed since the last commit and not staged yet.");
+        Add(FileItem.GitNewBrush, "New", "Git doesn't track this file or folder yet.");
+        Add(FileItem.GitStagedBrush, "Staged", "Will be part of the next commit (git add).");
+        Add(FileItem.GitConflictBrush, "Conflict", "Two versions contradict each other and have to be merged by hand.");
+        box.Children.Add(Ui.Line());
+        box.Children.Add(Ui.Sub(Loc.T("Point at a dot to see why it is there.")));
+        box.Children.Add(Ui.Sub(Loc.T("No dot: unchanged, or ignored by Git.")));
+        box.Children.Add(Ui.Sub(Loc.T("A folder shows the most important status inside it: conflict, then modified, staged, new.")));
+        box.Children.Add(Ui.Sub(Loc.T("The branch is shown at the top right. ↑2 means 2 commits not pushed yet, ↓2 means 2 commits not pulled yet. An orange dot there means there are uncommitted changes.")));
+        box.Children.Add(Ui.Sub(Loc.T("After a commit in a terminal, press F5 to update the dots. The tree view shows no dots.")));
+
+        var b = Ui.Icon("\ue946", 13, Loc.T("What the dots mean"));
+        b.Width = b.Height = 22;
+        b.Flyout = new Flyout { Content = box, Placement = PlacementMode.Top };
+        return b;
     }
 
     StackPanel customSectionsPanel;

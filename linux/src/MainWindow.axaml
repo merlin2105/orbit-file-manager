@@ -41,8 +41,10 @@
         <DockPanel IsVisible="{Binding IsFile}" Opacity="{Binding ItemOpacity}" ToolTip.Tip="{Binding Tip}" ToolTip.ShowDelay="1200">
           <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="9" Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" Margin="6,0,0,0" IsVisible="{Binding IsDir}"/>
-          <Ellipse DockPanel.Dock="Right" Width="7" Height="7" Fill="{Binding GitStatusBrush}" IsVisible="{Binding HasGitStatus}"
-                   ToolTip.Tip="{Binding GitStatusTip}" VerticalAlignment="Center" Margin="5,0,0,0"/>
+          <Border DockPanel.Dock="Right" Background="Transparent" Padding="5" Margin="0,0,-5,0" VerticalAlignment="Center" IsVisible="{Binding HasGitStatus}"
+                  ToolTip.Tip="{Binding GitStatusTip}" ToolTip.ShowDelay="250">
+            <Ellipse Width="7" Height="7" Fill="{Binding GitStatusBrush}"/>
+          </Border>
           <Image DockPanel.Dock="Left" Source="{Binding SmallIcon}" Width="{DynamicResource ColumnsIconSize}" Height="{DynamicResource ColumnsIconSize}" Margin="0,0,9,0" RenderOptions.BitmapInterpolationMode="HighQuality"/>
           <Grid>
             <TextBlock Text="{Binding ComparedName}" FontSize="{DynamicResource ColumnsRowFont}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding NameVisible}"/>
@@ -371,9 +373,10 @@
                           <DataTemplate><Ellipse Width="10" Height="10" Fill="{Binding}" Margin="-2,0,0,0" Stroke="{DynamicResource ContentBg}" StrokeThickness="1.5"/></DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
-                      <Ellipse Width="8" Height="8" Fill="{Binding GitStatusBrush}" IsVisible="{Binding HasGitStatus}"
-                               ToolTip.Tip="{Binding GitStatusTip}" Stroke="{DynamicResource ContentBg}" StrokeThickness="1.5"
-                               HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6,4,0,0"/>
+                      <Border Background="Transparent" Padding="6" Margin="0,-2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" IsVisible="{Binding HasGitStatus}"
+                              ToolTip.Tip="{Binding GitStatusTip}" ToolTip.ShowDelay="250">
+                        <Ellipse Width="8" Height="8" Fill="{Binding GitStatusBrush}" Stroke="{DynamicResource ContentBg}" StrokeThickness="1.5"/>
+                      </Border>
                       <Border Grid.Row="0" IsVisible="{Binding HasRecentFrom}" HorizontalAlignment="Center" VerticalAlignment="Bottom" CornerRadius="5" Padding="5,1"
                               Background="{DynamicResource ContentBg}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" IsHitTestVisible="False">
                         <TextBlock Text="{Binding RecentFromShort}" FontSize="10" Foreground="{DynamicResource AccentBrush}" TextTrimming="CharacterEllipsis"/>
@@ -429,8 +432,10 @@
                           <ItemsControl Grid.Column="2" ItemsSource="{Binding TagBrushes}" ItemTemplate="{StaticResource TagDot}" Margin="6,0,6,0" VerticalAlignment="Center" IsHitTestVisible="False">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                           </ItemsControl>
-                          <Ellipse Grid.Column="2" Width="7" Height="7" Fill="{Binding GitStatusBrush}" IsVisible="{Binding HasGitStatus}"
-                                   ToolTip.Tip="{Binding GitStatusTip}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,6,0"/>
+                          <Border Grid.Column="2" Background="Transparent" Padding="5" Margin="0,0,1,0" VerticalAlignment="Center" HorizontalAlignment="Right" IsVisible="{Binding HasGitStatus}"
+                                  ToolTip.Tip="{Binding GitStatusTip}" ToolTip.ShowDelay="250">
+                            <Ellipse Width="7" Height="7" Fill="{Binding GitStatusBrush}"/>
+                          </Border>
                         </Grid>
                         <TextBlock Width="{Binding DateWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" FontSize="{DynamicResource RowFont}" Text="{Binding ModifiedText}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                    IsVisible="{Binding ShowDate, Source={x:Static local:DetailsColumns.Instance}}"/>

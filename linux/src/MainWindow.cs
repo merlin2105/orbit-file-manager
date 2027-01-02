@@ -859,6 +859,7 @@ public partial class MainWindow : Window
     {
         ClearFolderComparison();
         if (current == null) return;
+        if (keepSelection) gitCache.Clear(); // a refresh (F5) also reads the Git status again
         int ver = ++loadVersion;
         string path = current.Path;
         loadCts?.Cancel();
@@ -1488,6 +1489,7 @@ public partial class MainWindow : Window
         if (needRefresh) RefreshView();
         else { AfterViewChanged(); ScheduleRecentExpiry(); }
         UpdateStatus();
+        RefreshGitStatusSoon();
     }
 
     void GoToExistingParent()

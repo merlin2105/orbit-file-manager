@@ -669,6 +669,17 @@
       <Setter Property="Height" Value="1"/>
     </Style>
 
+    <Style Selector="FlyoutPresenter">
+      <Setter Property="Background" Value="{DynamicResource MenuBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="9"/>
+      <Setter Property="Padding" Value="16,14"/>
+      <Setter Property="MaxWidth" Value="460"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+    </Style>
+
     <Style Selector="ToolTip">
       <Setter Property="Background" Value="{DynamicResource MenuBg}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>

@@ -62,10 +62,10 @@ public sealed class FileItem : ObservableObject
     }
 
     string gitStatus;
-    static readonly IBrush GitModBrush = new SolidColorBrush(Color.Parse("#F59E0B"));
-    static readonly IBrush GitNewBrush = new SolidColorBrush(Color.Parse("#4ADE80"));
-    static readonly IBrush GitStagedBrush = new SolidColorBrush(Color.Parse("#38BDF8"));
-    static readonly IBrush GitConflictBrush = new SolidColorBrush(Color.Parse("#F38BA8"));
+    internal static readonly IBrush GitModBrush = new SolidColorBrush(Color.Parse("#F59E0B"));
+    internal static readonly IBrush GitNewBrush = new SolidColorBrush(Color.Parse("#4ADE80"));
+    internal static readonly IBrush GitStagedBrush = new SolidColorBrush(Color.Parse("#38BDF8"));
+    internal static readonly IBrush GitConflictBrush = new SolidColorBrush(Color.Parse("#F38BA8"));
 
     public bool HasGitStatus => gitStatus != null;
     public IBrush GitStatusBrush => gitStatus switch
@@ -76,21 +76,16 @@ public sealed class FileItem : ObservableObject
         "untracked" => GitNewBrush,
         _ => null,
     };
-    public string GitStatusTip => gitStatus switch
+    public string GitStatusTip { get; private set; }
+    internal void SetGitStatus(string value, string tip = null)
     {
-        "conflict" => Loc.T("Git: conflict"),
-        "modified" => Loc.T("Git: modified"),
-        "staged" => Loc.T("Git: staged"),
-        "untracked" => Loc.T("Git: untracked"),
-        _ => null,
-    };
-    internal void SetGitStatus(string value)
-    {
-        if (gitStatus == value) return;
+        if (gitStatus == value && GitStatusTip == tip) return;
         gitStatus = value;
+        GitStatusTip = tip;
         OnChanged(nameof(HasGitStatus));
         OnChanged(nameof(GitStatusBrush));
         OnChanged(nameof(GitStatusTip));
+        OnChanged(nameof(Tip));
     }
 
     public string FullPath { get; set; }
@@ -172,8 +167,9 @@ public sealed class FileItem : ObservableObject
             if (IsRecycled) return Name + (IsDir ? "" : "\n" + SizeText) + "\nFrom " + TypeName + "\nDeleted " + ModifiedText;
             var s = Name + "\n" + TypeName;
             if (!IsDir) s += " · " + SizeText;
-            if (ModifiedText.Length > 0) s += "\nModified " + ModifiedText;
+            if (ModifiedText.Length > 0) s += "\n" + Loc.T("Modified") + " " + ModifiedText;
             if (RecentFrom != null) s += "\n" + string.Format(Loc.T("in {0}"), RecentFrom);
+            if (GitStatusTip != null) s += "\n\n" + GitStatusTip;
             return s;
         }
     }
