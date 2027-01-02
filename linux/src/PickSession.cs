@@ -16,6 +16,8 @@ namespace Orbit;
 static class PickSession
 {
     public static bool Active, Save, Multiple, Directory;
+    /// <summary>Saving or choosing a folder: the files in the list are only context.</summary>
+    public static bool FoldersOnly => Active && (Save || Directory);
     public static string SocketPath, Title, AcceptLabel, StartFolder, ProposedName, TestPath;
 
     public static void Configure(string socket, string payloadB64)

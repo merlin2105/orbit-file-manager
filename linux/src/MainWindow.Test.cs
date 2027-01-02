@@ -430,6 +430,56 @@ public partial class MainWindow
                             Check(view[0].IsGroupHeader && view[0].Name == Grouping.RecentAddedTitle(), $"ready for shot: '{view[0].Name}'");
                             break;
                         }
+                    case "recentsubtest":
+                        {
+                            void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
+                            FileItem Nested(string n) => view.FirstOrDefault(x => x.Name == n && x.RecentFrom != null);
+                            string dir = Path.Combine(Home, "RecentSub"), deep = Path.Combine(dir, "Projekte", "2027");
+                            Directory.CreateDirectory(deep);
+                            Directory.CreateDirectory(Path.Combine(dir, ".versteckt"));
+                            File.WriteAllText(Path.Combine(dir, "oben.txt"), "x");
+                            File.WriteAllText(Path.Combine(dir, "Projekte", "plan.txt"), "x");
+                            File.WriteAllText(Path.Combine(dir, ".versteckt", "geheim.txt"), "x");
+                            try { Directory.CreateSymbolicLink(Path.Combine(dir, "Projekte", "schleife"), dir); } catch { }
+                            SetView("grid");
+                            SetRecentAdded(true, 15);
+                            Navigate(dir);
+                            await Task.Delay(900);
+                            Check(!S.RecentAddedSubfolders && Nested("plan.txt") == null, "off by default, subfolder items not shown");
+                            SetRecentAddedSubfolders(true);
+                            await Task.Delay(700);
+                            Check(Nested("plan.txt")?.RecentFrom == "Projekte" && view.ToList().FindIndex(x => x.Name == "plan.txt") < 6, "on: item from subfolder in the section");
+                            Check(Nested("geheim.txt") == null && view.Count(x => x.Name == "oben.txt") == 1 && view.Count(x => x.Name == "plan.txt") == 1, "hidden folder skipped, no duplicates through the link");
+                            var before = Nested("plan.txt");
+                            ActiveList.SelectedItem = before;
+                            File.WriteAllText(Path.Combine(deep, "rechnung.pdf"), "x");
+                            await Task.Delay(4000);
+                            Check(Nested("rechnung.pdf")?.RecentFrom == "Projekte/2027", "new file two levels down appears live");
+                            Check(ReferenceEquals(ActiveList.SelectedItem, before), "selection survives the update");
+                            Check(FileCount.Text == "1", $"status bar counts only the folder itself ({FileCount.Text})");
+                            Snapshot(this, "recentsub_grid");
+                            BeginRename(before); before.EditName = "plan2.txt"; CommitRename(before);
+                            await Task.Delay(4000);
+                            Check(Nested("plan2.txt") != null && Nested("plan.txt") == null && File.Exists(Path.Combine(dir, "Projekte", "plan2.txt")), "rename in place");
+                            File.Delete(Path.Combine(dir, "Projekte", "plan2.txt"));
+                            await Task.Delay(4000);
+                            Check(Nested("plan2.txt") == null, "deleted file leaves");
+                            SetView("details"); await Task.Delay(700); Snapshot(this, "recentsub_details");
+                            SetView("tree"); await Task.Delay(500); Check(Nested("rechnung.pdf") == null, "tree view unchanged");
+                            SetView("grid"); await Task.Delay(700); Check(Nested("rechnung.pdf") != null, "back in grid");
+                            Nested("rechnung.pdf").SetAdded(DateTime.Now.AddMinutes(-15).AddSeconds(1)); ScheduleRecentExpiry();
+                            await Task.Delay(1500); Check(Nested("rechnung.pdf") == null, "leaves when its time is up, not listed below");
+                            SetRecentAddedSubfolders(false); await Task.Delay(300);
+                            Check(!view.Any(x => x.RecentFrom != null), "off removes them");
+                            break;
+                        }
+                    case "recentsubbench":
+                        {
+                            var t0 = System.Diagnostics.Stopwatch.StartNew();
+                            var n = await Task.Run(() => FindSubRecent(arg, DateTime.Now.AddMinutes(-15), default).Count);
+                            Log($"  {n} hits in {t0.ElapsedMilliseconds} ms");
+                            break;
+                        }
                     case "searchcleartest":
                         {
                             void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
@@ -493,6 +543,14 @@ public partial class MainWindow
                             if (swin != null) { Snapshot(swin, "smart_folder_dialog"); swin.Close(); }
                             break;
                         }
+                    case "picktest":
+                        {
+                            // needs a window started with --pick; arg = name to type into a save bar
+                            Log($"  title='{PickTitle.Text} {PickFolderText.Text}' sel='{PickSelText.Text}' name='{PickNameBox.Text}' marked='{PickNameBox.SelectedText}' focus={PickNameBox.IsFocused} ok={PickOkBtn.IsEnabled}");
+                            if (arg.Length > 0) { PickNameBox.Text = arg; Log($"  typed '{arg}' ok={PickOkBtn.IsEnabled}"); }
+                            break;
+                        }
+                    case "pickok": ConfirmPick(); break;
                     case "cloudcanceltest":
                         {
                             void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);

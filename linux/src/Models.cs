@@ -50,6 +50,10 @@ public sealed class FileItem : ObservableObject
     public string Name { get => name; set { name = value; OnChanged(); OnChanged(nameof(Tip)); OnChanged(nameof(ComparedName)); } }
     string comparison;
     public string ComparedName => comparison == null ? Name : $"{Name}  ·  {comparison}";
+    /// <summary>Set on items the "Recently added" section took from a subfolder: that folder, relative to the open one.</summary>
+    public string RecentFrom { get; set; }
+    public bool HasRecentFrom => RecentFrom != null;
+    public string RecentFromShort => RecentFrom?.Contains('/') == true ? "…/" + Path.GetFileName(RecentFrom) : RecentFrom;
     internal void SetComparison(string value)
     {
         if (comparison == value) return;
@@ -169,6 +173,7 @@ public sealed class FileItem : ObservableObject
             var s = Name + "\n" + TypeName;
             if (!IsDir) s += " · " + SizeText;
             if (ModifiedText.Length > 0) s += "\nModified " + ModifiedText;
+            if (RecentFrom != null) s += "\n" + string.Format(Loc.T("in {0}"), RecentFrom);
             return s;
         }
     }
@@ -195,8 +200,8 @@ public sealed class FileItem : ObservableObject
     public bool IsCut { get => isCut; set { if (isCut != value) { isCut = value; OnChanged(); OnChanged(nameof(ItemOpacity)); } } }
     public bool IsDropTarget { get => isDropTarget; set { if (isDropTarget != value) { isDropTarget = value; OnChanged(); } } }
     public bool IsDzSelected { get => isDzSelected; set { if (isDzSelected != value) { isDzSelected = value; OnChanged(); } } }
-    /// <summary>Hidden items are dimmed, cut items more so.</summary>
-    public double ItemOpacity => isCut ? 0.45 : IsHidden ? 0.55 : 1;
+    /// <summary>Hidden items are dimmed, cut items more so; files too while only a folder is being chosen.</summary>
+    public double ItemOpacity => isCut || (!IsDir && PickSession.FoldersOnly) ? 0.45 : IsHidden ? 0.55 : 1;
 
     // Tree View state
     int depth;

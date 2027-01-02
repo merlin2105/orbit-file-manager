@@ -210,6 +210,7 @@ public partial class MainWindow : Window
     void OnClosing(object sender, WindowClosingEventArgs e)
     {
         recentTimer.Stop();
+        StopSubRecent();
         StopWatcher();
         StopMedia();
     }
@@ -878,6 +879,7 @@ public partial class MainWindow : Window
         StopWatcher();
         IconService.CancelPending();
         UpdateChrome();
+        UpdatePickBar();
         loading = true;
         loadError = null;
         if (!keepSelection) ShowItems(new List<FileItem>());
@@ -946,6 +948,7 @@ public partial class MainWindow : Window
         }
         ShowItems(result);
         if (err == null && !IsTag(path) && !remote && !Archives.IsArc(path) && !isCloudMount) StartWatcher(path, ver);
+        ScanSubRecent();
 
         var list = ActiveList;
         if (keep != null && keep.Count > 0)
@@ -1063,7 +1066,7 @@ public partial class MainWindow : Window
             foreach (var k in seenAdded.Where(kv => kv.Value < cutoff).Select(kv => kv.Key).ToList())
                 seenAdded.Remove(k);
         DateTime? oldestRecent = null;
-        foreach (var f in items)
+        foreach (var f in items.Concat(VisibleSubRecent(now)))
         {
             if (!FilterItem(f) || !Grouping.IsRecentAdded(f, cutoff)) continue;
             if (oldestRecent == null || f.Added < oldestRecent.Value)
@@ -1081,7 +1084,7 @@ public partial class MainWindow : Window
     void OnRecentTimerTick()
     {
         recentTimer.Stop();
-        if (loading || items.Any(i => i.IsRenaming))
+        if (loading || items.Concat(subRecent).Any(i => i.IsRenaming))
         {
             recentTimer.Interval = TimeSpan.FromSeconds(1);
             recentTimer.Start();
@@ -1131,9 +1134,10 @@ public partial class MainWindow : Window
 
     IEnumerable<FileItem> Sorted(IEnumerable<FileItem> src, bool allowCollapse = true)
     {
-        var l = src.ToList();
+        var now = DateTime.Now;
+        var l = src.Concat(VisibleSubRecent(now)).ToList();
         l.Sort(new ItemComparer(S.SortBy, S.SortDesc));
-        return Grouping.Apply(l, S.GroupBy, S.SortBy, S.SortDesc, CanShowRecentAdded(),
+        return Grouping.Apply(l, S.GroupBy, S.SortBy, S.SortDesc, CanShowRecentAdded(), now,
             collapsedGroups: allowCollapse ? CollapsedGroups() : null);
     }
 
@@ -1251,7 +1255,7 @@ public partial class MainWindow : Window
         if (loadError != null) { msg = loadError; glyph = ""; }
         else if (!loading && items.Count == 0)
             msg = RecycleBin.Is(current?.Path) ? Loc.T("The Trash is empty") : IsSmart(current?.Path) ? Loc.T("No files match this smart folder") : IsTag(current?.Path) ? "Nothing has this tag yet" : "This folder is empty";
-        else if (!loading && dirs + files == 0)
+        else if (!loading && dirs + files == 0 && !VisibleSubRecent(DateTime.Now).Any())
         {
             if (searchText.Length > 0 || FiltersActive)
             {
@@ -1274,6 +1278,7 @@ public partial class MainWindow : Window
     {
         UpdateCommandBar();
         UpdateInfoPanel();
+        UpdatePickBar();
         selCts?.Cancel();
         var sel = ActiveList.SelectedItems;
         int n = sel?.Count ?? 0;

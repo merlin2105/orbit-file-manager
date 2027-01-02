@@ -39,6 +39,8 @@ public sealed class AppSettings
     public bool ShowRecentAdded { get; set; } = true;
     /// <summary>Time window in minutes for the "Recently added" section (1–1440, default 15).</summary>
     public int RecentAddedMinutes { get; set; } = 15;
+    /// <summary>The "Recently added" section also lists new items from all subfolders.</summary>
+    public bool RecentAddedSubfolders { get; set; }
     /// <summary>How long the pointer must rest on a folder during a drag before it opens (spring-loading), in seconds. 2 is the default.</summary>
     public double SpringDelaySeconds { get; set; } = 2.0;
     /// <summary>Sidebar text size in px; 13.5 is the shipped default.</summary>

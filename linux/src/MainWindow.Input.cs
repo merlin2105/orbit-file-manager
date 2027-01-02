@@ -337,6 +337,7 @@ public partial class MainWindow
 
     void FocusList()
     {
+        if (pickFocusName) { pickFocusName = false; FocusPickName(); return; }
         Dispatcher.UIThread.Post(() =>
         {
             if (AddressBox.IsKeyboardFocusWithin || SearchBox.IsKeyboardFocusWithin || FindBox.IsKeyboardFocusWithin) return;
@@ -878,7 +879,7 @@ public partial class MainWindow
 
     void CommitAnyRename()
     {
-        foreach (var f in items.Where(i => i.IsRenaming).ToList()) CommitRename(f);
+        foreach (var f in items.Concat(subRecent).Where(i => i.IsRenaming).ToList()) CommitRename(f);
         foreach (var f in treeRows.Where(i => i.IsRenaming).ToList()) CommitRename(f);
     }
 
@@ -1130,7 +1131,7 @@ public partial class MainWindow
             if (sel.Count == 1 && !first.IsDir) menu.Items.Add(MI(Loc.T("Open with…"), "", () => OpenWith(first.FullPath)));
             AddArchiveItemsToMenu(menu, sel);
             AddServiceMenuItems(menu, sel);
-            if (tagView) menu.Items.Add(MI(Loc.T("Show in folder"), "", () => Navigate(SafeParent(first.FullPath), first.FullPath)));
+            if (tagView || first.RecentFrom != null) menu.Items.Add(MI(Loc.T("Show in folder"), "", () => Navigate(SafeParent(first.FullPath), first.FullPath)));
             menu.Items.Add(new Separator());
             menu.Items.Add(MI(Loc.T("Cut"), "", () => CopyToClipboard(true), "Ctrl+X"));
             menu.Items.Add(MI(Loc.T("Copy"), "", () => CopyToClipboard(false), "Ctrl+C"));

@@ -234,6 +234,7 @@ public partial class MainWindow
         S.ShowRecentAdded = on;
         S.RecentAddedMinutes = Math.Clamp(minutes, 1, 1440);
         ApplySort();
+        ScanSubRecent();
     }
 
     /// <summary>Switches the UI language and restarts Orbit so every label is rebuilt in it.</summary>

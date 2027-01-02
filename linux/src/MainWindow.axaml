@@ -224,7 +224,7 @@
         <GridSplitter x:Name="Splitter" Grid.Column="1" Width="3" Background="{DynamicResource SplitterBg}" ResizeDirection="Columns" Focusable="False"/>
 
         <!-- ===================== MAIN ===================== -->
-        <Grid x:Name="MainArea" Grid.Column="2" Background="{DynamicResource ContentBg}" RowDefinitions="40,48,Auto,*,Auto,Auto,Auto">
+        <Grid x:Name="MainArea" Grid.Column="2" Background="{DynamicResource ContentBg}" RowDefinitions="40,48,Auto,*,Auto,Auto,Auto,Auto">
 
           <!-- Tab bar / title bar -->
           <Grid x:Name="TitleBar" ColumnDefinitions="Auto,*,Auto" Background="Transparent">
@@ -374,6 +374,10 @@
                       <Ellipse Width="8" Height="8" Fill="{Binding GitStatusBrush}" IsVisible="{Binding HasGitStatus}"
                                ToolTip.Tip="{Binding GitStatusTip}" Stroke="{DynamicResource ContentBg}" StrokeThickness="1.5"
                                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6,4,0,0"/>
+                      <Border Grid.Row="0" IsVisible="{Binding HasRecentFrom}" HorizontalAlignment="Center" VerticalAlignment="Bottom" CornerRadius="5" Padding="5,1"
+                              Background="{DynamicResource ContentBg}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" IsHitTestVisible="False">
+                        <TextBlock Text="{Binding RecentFromShort}" FontSize="10" Foreground="{DynamicResource AccentBrush}" TextTrimming="CharacterEllipsis"/>
+                      </Border>
                       <Button Grid.Row="0" Classes="tileplay" Content="&#xE768;" IsVisible="{Binding ShowPlayButton}" Click="TilePlay_Click" Tag="{Binding}"
                               HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,0" ToolTip.Tip="{local:Tr 'Play'}"/>
                       <local:AudioWave Grid.Row="0" Width="34" Height="34" IsVisible="{Binding IsPlaying}" PadBrush="{DynamicResource AccentBrush}" BarBrush="#FFFFFF"
@@ -416,7 +420,11 @@
                       <StackPanel IsVisible="{Binding IsFile}" Orientation="Horizontal" Opacity="{Binding ItemOpacity}" ToolTip.Tip="{Binding Tip}" ToolTip.ShowDelay="1200">
                         <Grid Width="{Binding NameWidth, Source={x:Static local:DetailsColumns.Instance}}" ColumnDefinitions="Auto,*,Auto" Margin="10,0,0,0">
                           <Image Source="{Binding SmallIcon}" Width="{DynamicResource RowIconSize}" Height="{DynamicResource RowIconSize}" Margin="0,0,10,0" HorizontalAlignment="Left" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality"/>
-                          <TextBlock Grid.Column="1" Text="{Binding ComparedName}" FontSize="{DynamicResource RowFont}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding NameVisible}"/>
+                          <DockPanel Grid.Column="1" IsVisible="{Binding NameVisible}">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding RecentFrom}" FontSize="{DynamicResource RowFont}" Foreground="{DynamicResource AccentBrush}" MaxWidth="160" Margin="8,0,0,0"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding HasRecentFrom}"/>
+                            <TextBlock Text="{Binding ComparedName}" FontSize="{DynamicResource RowFont}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                          </DockPanel>
                           <TextBox Grid.Column="1" Classes="field rename" Text="{Binding EditName, Mode=TwoWay}" IsVisible="{Binding IsRenaming}"/>
                           <ItemsControl Grid.Column="2" ItemsSource="{Binding TagBrushes}" ItemTemplate="{StaticResource TagDot}" Margin="6,0,6,0" VerticalAlignment="Center" IsHitTestVisible="False">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -531,18 +539,6 @@
             <Border x:Name="DropHint" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0" CornerRadius="8" Padding="12,6"
                     Background="{DynamicResource ToastBg}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" IsHitTestVisible="False" IsVisible="False">
               <TextBlock x:Name="DropHintText" Foreground="{DynamicResource TextBrush}"/>
-            </Border>
-
-            <!-- Portal file chooser: banner shown when another app asked Orbit to pick a file (picker mode) -->
-            <Border x:Name="PickBar" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12,0,0" CornerRadius="10" Padding="12,8"
-                    Background="{DynamicResource ToastBg}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" IsVisible="False"
-                    BoxShadow="0 4 18 0 #66000000">
-              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <TextBlock x:Name="PickTitle" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" VerticalAlignment="Center" MaxWidth="380" TextTrimming="CharacterEllipsis"/>
-                <TextBox x:Name="PickNameBox" Classes="field" Width="200" Height="28" MinHeight="28" IsVisible="False" VerticalAlignment="Center"/>
-                <Button x:Name="PickOkBtn" Classes="dlg" Content="{local:Tr 'Open'}" Click="PickOk_Click" MinWidth="0" Padding="14,5" Focusable="False"/>
-                <Button x:Name="PickCancelBtn" Classes="dlg" Content="{local:Tr 'Cancel'}" Click="PickCancel_Click" MinWidth="0" Padding="14,5" Focusable="False"/>
-              </StackPanel>
             </Border>
 
             <!-- "Drop to split" target shown while a tab is dragged over the right half -->
@@ -670,6 +666,24 @@
                 </Grid>
               </Border>
             </Grid>
+          </Border>
+
+          <!-- Portal file chooser: docked bar shown when another app asked Orbit to open or save a file (picker mode) -->
+          <Border x:Name="PickBar" Grid.Row="7" Padding="16,12,16,14" IsVisible="False"
+                  Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="0,2,0,0">
+            <StackPanel Spacing="9">
+              <Grid ColumnDefinitions="Auto,*">
+                <TextBlock x:Name="PickTitle" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+                <TextBlock x:Name="PickFolderText" Grid.Column="1" Margin="8,0,0,0" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBox x:Name="PickNameBox" Classes="field" Height="34" MinHeight="34" IsVisible="False" VerticalContentAlignment="Center"
+                         KeyDown="PickNameBox_KeyDown" TextChanged="PickNameBox_TextChanged"/>
+                <TextBlock x:Name="PickSelText" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <Button x:Name="PickCancelBtn" Grid.Column="1" Classes="dlg" Height="34" Content="{local:Tr 'Cancel'}" Click="PickCancel_Click" Focusable="False"/>
+                <Button x:Name="PickOkBtn" Grid.Column="2" Classes="dlg primary" Height="34" Content="{local:Tr 'Open'}" Click="PickOk_Click" Focusable="False"/>
+              </Grid>
+            </StackPanel>
           </Border>
 
           <!-- Separator above the bottom bar -->

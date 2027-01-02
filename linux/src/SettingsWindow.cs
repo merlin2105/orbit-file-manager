@@ -536,11 +536,12 @@ public sealed class SettingsWindow : OrbitWindow
         p.Children.Add(Ui.SettingRow(Loc.T("Hidden items last"), Loc.T("Hidden files and folders come after everything else."), hiddenLast));
 
         var recentCheck = Ui.Check(null, S.ShowRecentAdded);
-        Control recentWindowRow = null;
+        Control recentWindowRow = null, recentSubRow = null;
         recentCheck.Click += (_, _) =>
         {
             bool on = recentCheck.IsChecked == true;
             if (recentWindowRow != null) recentWindowRow.Opacity = on ? 1 : 0.6;
+            if (recentSubRow != null) recentSubRow.Opacity = on ? 1 : 0.6;
             main.SetRecentAdded(on, S.RecentAddedMinutes);
         };
         p.Children.Add(Ui.SettingRow(Loc.T("Recently added first"), Loc.T("Show newly added files and folders at the top, above Folders, for a limited time. Hidden when empty."), recentCheck));
@@ -560,6 +561,7 @@ public sealed class SettingsWindow : OrbitWindow
             rwText.Text = $"{mins} {Loc.T("min")}";
             recentCheck.IsChecked = true;
             if (recentWindowRow != null) recentWindowRow.Opacity = 1;
+            if (recentSubRow != null) recentSubRow.Opacity = 1;
             main.SetRecentAdded(true, mins);
         };
         rw.Children.Add(rwSlider);
@@ -567,6 +569,12 @@ public sealed class SettingsWindow : OrbitWindow
         recentWindowRow = Ui.Row(rw);
         recentWindowRow.Opacity = S.ShowRecentAdded ? 1 : 0.6;
         p.Children.Add(recentWindowRow);
+
+        var recentSub = Ui.Check(null, S.RecentAddedSubfolders);
+        recentSub.Click += (_, _) => main.SetRecentAddedSubfolders(recentSub.IsChecked == true);
+        recentSubRow = Ui.SettingRow(Loc.T("Include subfolders"), Loc.T("Also shows new files and folders from all subfolders at the top, with the name of the folder they are in. Hidden folders, network shares and cloud drives are left out."), recentSub);
+        recentSubRow.Opacity = S.ShowRecentAdded ? 1 : 0.6;
+        p.Children.Add(recentSubRow);
 
         var gitCheck = Ui.Check(null, S.ShowGitStatus);
         gitCheck.Click += (_, _) => main.SetShowGitStatus(gitCheck.IsChecked == true);

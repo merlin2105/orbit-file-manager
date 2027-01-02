@@ -114,6 +114,7 @@ public partial class MainWindow
         S.ViewMode = mode;
         IconService.CancelPending();
         BindActiveView();
+        ScanSubRecent(); // the tree shows the subfolders itself
         var list = ActiveList;
         list.UnselectAll();
         foreach (var item in (list.ItemsSource as IEnumerable<FileItem>) ?? Enumerable.Empty<FileItem>())
