@@ -3,6 +3,96 @@
 Alle Neuerungen dieses Forks ([merlin2105/orbit-file-manager](https://github.com/merlin2105/orbit-file-manager)), neueste zuerst. Sie betreffen die Linux-Version.
 Everything new in this fork, newest first. The changes are in the Linux version. Downloads: [Releases](https://github.com/merlin2105/orbit-file-manager/releases).
 
+## 1.0.18 – 2027-01-02
+
+### Deutsch
+
+**Wichtig:** Diese Version behebt mehrere Fehler, durch die Dateien verloren gehen konnten. Das Update ist allen empfohlen.
+
+**Neu**
+- **Einstellungsfenster neu gestaltet:** schwebendes Fenster mit runden Ecken und Schatten, an allen Ecken und Kanten ziehbar. Der Inhalt passt sich an, die Größe wird gemerkt.
+- **Neue Kategorien *Ansicht* und *Seitenleiste*** in den Einstellungen. Vieles, was bisher unter *Allgemein* stand, ist dorthin umgezogen, auch „Zuletzt hinzugefügt“ und Git.
+- **Git-Status erklärt:** Ein „i“ in den Einstellungen erklärt die Farben, und beim Zeigen auf ein Element steht dort, warum es einen Punkt hat.
+- **Nachfrage beim Beenden**, wenn noch Dateien kopiert oder hochgeladen werden.
+- **Umwandeln lässt sich abbrechen.** Die unfertige Datei wird entfernt.
+
+**Schutz vor Datenverlust und Sicherheit**
+- **Ersetzen:** Die alte Datei bleibt, bis die neue vollständig kopiert ist. Ein ersetzter Ordner kommt in den Papierkorb.
+- **Kopieren, Verschieben, Löschen:** Eine fehlerhafte Datei stoppt nicht mehr den ganzen Vorgang. Verknüpfungen werden beim Löschen nicht mehr verfolgt, und ein Ordner lässt sich nicht mehr in sich selbst kopieren.
+- **Archive entpacken:** fragt vor dem Überschreiben (Ersetzen, Überspringen, Beide behalten) und schreibt nie außerhalb des Zielordners. Rechte, Datum und Verknüpfungen aus TAR-Archiven bleiben erhalten.
+- **Dateien auf Servern (SFTP):** Bricht ein Upload ab, bleibt die alte Datei heil. Änderungen, die den Server nicht erreicht haben, werden später erneut angeboten.
+- **Defekte Einstellungsdatei:** Orbit lädt den letzten funktionierenden Stand und hebt die defekte Datei auf.
+- **Dienste im Kontextmenü:** Dateinamen können keine Befehle mehr auslösen.
+
+**Schneller**
+- **Suche:** Cloud- und Netzlaufwerke werden nicht mehr komplett eingelesen.
+- **Zeitraubendes läuft im Hintergrund:** Umbenennen und neue Ordner auf Servern frieren das Fenster nicht mehr ein.
+
+**Behoben**
+- **Umbenennen:** mehrere Ordner auf einmal, Nummernfolgen (1→2, 2→3) und reine Groß-/Kleinschreibung. „Rückgängig“ stellt auch die Stichwörter wieder her. Eine Änderung im Ordner unterbricht die Eingabe nicht mehr.
+- **Suche:** Neue und gelöschte Dateien erscheinen sofort, auch wenn Orbit zwischendurch geschlossen war. Die Auswahl springt nicht mehr.
+- **Textsuche in Bildern und PDFs:** bleibt nicht mehr hängen, und der Fortschritt geht nicht mehr verloren.
+- **Fotos und Videos:** Fotos mit Drehinformation werden richtig herum angezeigt und umgewandelt. Videos mit ungeraden Maßen lassen sich in MP4 umwandeln. Blende, Belichtung und Brennweite sind lesbar.
+- **Musik:** startet mit dem gewählten Titel und endet mit dem Fenster.
+- **Ansicht:** Baumansicht, Pfeiltasten bei Gruppen, geteilte Ansicht, Ordnergrößen und Arbeitsbereiche. Filter- und Ansichtsnamen sind jetzt auch auf Deutsch.
+- **Git-Punkte:** auch bei Namen mit Umlauten und in neuen Ordnern, und sie bleiben aktuell.
+- **Fenster wachsen nicht mehr** bei jedem Öffnen um die Höhe einer Titelleiste.
+- **`orbit .`** und andere relative Pfade öffnen den richtigen Ordner. Ein Sprachwechsel startet Orbit zuverlässig neu.
+- **Netzwerk:** SMB- und WebDAV-Anmeldung, Verwechslung ähnlich benannter Freigaben, genug Zeit für die Frage nach dem Server-Schlüssel.
+- **Datei-Dialog für andere Apps:** Orbit ändert nur noch den Dialog und lässt die übrigen Portal-Einstellungen des Desktops in Ruhe. Alte Einträge werden beim Update ersetzt.
+- **Dropzone** behält Einträge, auch wenn ein Laufwerk gerade fehlt.
+
+**Grenzen**
+- Dateien auf Cloud- und Netzlaufwerken, auch in per FUSE eingehängten verschlüsselten Ordnern, findet nur noch die Suche „ab hier“ im jeweiligen Ordner.
+- Änderungen außerhalb des eigenen Home-Ordners erscheinen in der Suche spätestens nach 24 Stunden.
+- Beim Abmelden beendet sich Orbit nur unter KDE Plasma immer ohne Nachfrage. Auf anderen Desktops kann sie erscheinen, wenn noch etwas läuft.
+- Die Warnung vor offenen Cloud-Uploads erfasst keine rclone-Dienste vom Typ `alias`.
+- SMB, WebDAV, echte Cloud-Anbieter sowie GNOME und Hyprland wurden für diese Version nur nachgebildet getestet.
+
+### English
+
+**Important:** this version fixes several bugs that could lose files. Everyone should update.
+
+**New**
+- **Settings window redesigned:** a floating window with rounded corners and a shadow, resizable from every corner and edge. Its content adapts and its size is remembered.
+- **New categories *View* and *Sidebar*** in Settings. Much of what used to be under *General* has moved there, including "Recently added" and Git.
+- **Git status explained:** an "i" in Settings explains the colours, and pointing at an item says why it has a dot.
+- **A question before quitting** while files are still being copied or uploaded.
+- **Conversions can be cancelled.** The unfinished file is removed.
+
+**Protection against data loss, and security**
+- **Replacing:** the old file stays until the new one is copied completely. A replaced folder goes to the Trash.
+- **Copying, moving, deleting:** one failing file no longer stops the whole operation. Deleting no longer follows links, and a folder can't be copied into itself any more.
+- **Extracting archives:** asks before overwriting (Replace, Skip, Keep both) and never writes outside the target folder. Permissions, dates and links from TAR archives are kept.
+- **Files on servers (SFTP):** if an upload breaks off, the old file stays intact. Changes that didn't reach the server are offered again later.
+- **Damaged settings file:** Orbit loads the last working settings and keeps the damaged file.
+- **Services in the context menu:** file names can no longer trigger commands.
+
+**Faster**
+- **Search:** cloud and network drives are no longer read in completely.
+- **Slow work runs in the background:** renaming and creating folders on servers no longer freezes the window.
+
+**Fixed**
+- **Renaming:** several folders at once, number chains (1→2, 2→3) and changes of upper/lower case only. Undo also restores tags. A change in the folder no longer interrupts typing.
+- **Search:** new and deleted files show up at once, even if Orbit was closed in between. The selection no longer jumps.
+- **Text search in pictures and PDFs:** no longer hangs or loses its progress.
+- **Photos and videos:** photos with rotation information are shown and converted the right way up. Videos with odd dimensions can be converted to MP4. Aperture, exposure and focal length are readable.
+- **Music:** starts with the chosen track and ends with the window.
+- **Views:** tree view, arrow keys with groups, split view, folder sizes and workspaces. Filter and view names are now translated into German too.
+- **Git dots:** also for names with special characters and in new folders, and they stay up to date.
+- **Windows no longer grow** by the height of a title bar each time they open.
+- **`orbit .`** and other relative paths open the right folder. Changing the language restarts Orbit reliably.
+- **Network:** SMB and WebDAV login, shares with similar names being mixed up, enough time for the server key question.
+- **File dialog for other apps:** Orbit changes only the dialog and leaves the desktop's other portal settings alone. Old entries are replaced when you update.
+- **Dropzone** keeps its entries even while a drive is missing.
+
+**Limits**
+- Files on cloud and network drives, including encrypted folders mounted through FUSE, are found only by searching "from here" inside that folder.
+- Changes outside your home folder show up in search within 24 hours.
+- Only on KDE Plasma does Orbit always quit without asking when you log out. Other desktops may show the question if something is still running.
+- The warning about pending cloud uploads doesn't cover rclone remotes of the type `alias`.
+- SMB, WebDAV, real cloud providers, GNOME and Hyprland were only tested with stand-ins for this version.
+
 ## 1.0.17 – 2027-01-02
 
 ### Deutsch

@@ -53,7 +53,7 @@ Everything Orbit needs is inside the download (no .NET to install). `./uninstall
 | Quitting while something is running | Orbit asks first. When you log out, it quits without asking; it recognises a logout only on **KDE Plasma**. |
 | Mica / acrylic | **Translucent window** asks the compositor for blur (KDE Plasma, Hyprland, picom…). |
 | Windows accent colour (System / Wallpaper theme) | pywal, then the **KDE Plasma** or **GNOME** accent colour and light/dark setting — updates live. |
-| SMB via Windows, WebDAV via WebClient | **GVfs** (`gio mount`), the same as your file manager; Orbit asks for the password and never saves it. Type `smb://server/share` or `\\server\share` in the path bar. |
+| SMB via Windows, WebDAV via WebClient | **GVfs** (`gio mount`), the same as your file manager; Orbit asks for the password; for SMB it is kept in the system keyring (KWallet, GNOME Keyring), never in a file. Type `smb://server/share` or `\\server\share` in the path bar. |
 | rclone + WinFsp | rclone + FUSE, mounted under `~/.local/share/Orbit/mounts`. Orbit asks before quitting while files still wait for their upload, except for remotes of the rclone type `alias`. |
 | MediaElement | **mpv**, embedded in the preview window. |
 | Windows PDF engine | **pdftoppm**. |

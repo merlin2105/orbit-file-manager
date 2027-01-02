@@ -5,7 +5,7 @@
 **A fast, modern file manager for Windows 10 and 11 — and Linux.**
 Tabs, four views, instant search, previews, archives, split panes, network drives, themes and icon packs — in one calm, keyboard-friendly window.
 
-[**🌐 Visit the Orbit Website**](https://danny19862025.github.io/orbit-file-manager/) · **⬇ Download:** [**Microsoft Store**](https://apps.microsoft.com/detail/9PJ3HSP7FZHP?hl=en-us&gl=AU&ocid=pdpshare) · [**Windows**](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/OrbitSetup-1.0.11.exe) · [**Linux**](https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.17-linux-x64.tar.gz) · [all releases](https://github.com/danny19862025/orbit-file-manager/releases/latest) · [Report a bug](https://github.com/danny19862025/orbit-file-manager/issues) · [Buy me a coffee](https://buymeacoffee.com/danny1986)
+[**🌐 Visit the Orbit Website**](https://danny19862025.github.io/orbit-file-manager/) · **⬇ Download:** [**Microsoft Store**](https://apps.microsoft.com/detail/9PJ3HSP7FZHP?hl=en-us&gl=AU&ocid=pdpshare) · [**Windows**](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/OrbitSetup-1.0.11.exe) · [**Linux**](https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.18-linux-x64.tar.gz) · [all releases](https://github.com/danny19862025/orbit-file-manager/releases/latest) · [Report a bug](https://github.com/danny19862025/orbit-file-manager/issues) · [Buy me a coffee](https://buymeacoffee.com/danny1986)
 
 > **Dieser Fork** (`merlin2105/orbit-file-manager`) basiert auf Orbit **1.0.11** und erweitert die **Linux-Version** um eine deutsche Oberfläche, Dolphin-Komfort, Zoom in allen Ansichten, Undo, Finder-artiges Drag & Drop und mehr. Die Windows-App bleibt unverändert. → [Was dieser Fork zusätzlich eingebaut hat](#was-dieser-fork-zusätzlich-eingebaut-hat-linux) · [Alle Änderungen](CHANGELOG.md) · [Downloads](https://github.com/merlin2105/orbit-file-manager/releases)
 
@@ -143,7 +143,7 @@ The Linux file is on [this fork's Releases page](https://github.com/merlin2105/o
 | Windows 10 / 11 | **[Microsoft Store](https://apps.microsoft.com/detail/9PJ3HSP7FZHP?hl=en-us&gl=AU&ocid=pdpshare)** | One-click install & automatic updates from the Microsoft Store — **recommended**. |
 | Windows 10 / 11 | **[`OrbitSetup-1.0.11.exe`](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/OrbitSetup-1.0.11.exe)** | Standalone per-user Windows installer. |
 | Windows 10 / 11 | [`Orbit-1.0.11-win-x64.zip`](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/Orbit-1.0.11-win-x64.zip) | Portable copy: unzip anywhere and run `Orbit.exe`. Nothing is installed. |
-| Linux (64-bit) | **[`Orbit-1.0.17-linux-x64.tar.gz`](https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.17-linux-x64.tar.gz)** | Linux package with an install script. |
+| Linux (64-bit) | **[`Orbit-1.0.18-linux-x64.tar.gz`](https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.18-linux-x64.tar.gz)** | Linux package with an install script. |
 | Any | [`SHA256SUMS.txt`](https://github.com/danny19862025/orbit-file-manager/releases/latest/download/SHA256SUMS.txt) | Checksums, if you want to check your download wasn't damaged or changed. |
 
 ### Windows — step by step
@@ -199,24 +199,24 @@ Wayland or X11 (Orbit uses XWayland on Wayland). No root / `sudo` needed for Orb
    uname -m
    ```
    It should print `x86_64`. (ARM computers such as a Raspberry Pi print `aarch64`; there's no ARM download yet — see [Build from source](#build-from-source).)
-2. **Download the package** — either click [`Orbit-1.0.17-linux-x64.tar.gz`](https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.17-linux-x64.tar.gz) (it's saved to `~/Downloads`), or in the terminal:
+2. **Download the package** — either click [`Orbit-1.0.18-linux-x64.tar.gz`](https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.18-linux-x64.tar.gz) (it's saved to `~/Downloads`), or in the terminal:
    ```sh
    cd ~/Downloads
-   wget https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.17-linux-x64.tar.gz
+   wget https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.18-linux-x64.tar.gz
    ```
    (No `wget`? Use `curl -LO <same address>` instead.)
 3. *(Optional)* **Check the download:**
    ```sh
    cd ~/Downloads
-   wget https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.17-linux-x64.tar.gz.sha256
-   sha256sum -c Orbit-1.0.17-linux-x64.tar.gz.sha256
+   wget https://github.com/merlin2105/orbit-file-manager/releases/latest/download/Orbit-1.0.18-linux-x64.tar.gz.sha256
+   sha256sum -c Orbit-1.0.18-linux-x64.tar.gz.sha256
    ```
-   It should print `Orbit-1.0.17-linux-x64.tar.gz: OK`.
+   It should print `Orbit-1.0.18-linux-x64.tar.gz: OK`.
 4. **Unpack it:**
    ```sh
    cd ~/Downloads
-   tar xf Orbit-1.0.17-linux-x64.tar.gz
-   cd Orbit-1.0.17-linux-x64
+   tar xf Orbit-1.0.18-linux-x64.tar.gz
+   cd Orbit-1.0.18-linux-x64
    ```
    (Or right-click the file in your file manager › *Extract here*, then open a terminal in the new folder.)
 5. **Install it:**
@@ -307,7 +307,7 @@ It removes the program, the app-menu launcher, the `orbit` command and the icon.
 
 ### Sidebar
 
-Drag the divider to resize it. Each section can be collapsed with its arrow — collapsed sections show how many items they hold so nothing looks missing — and Bookmarks, Tags, Drives, Network, Recent and Dropzone can be hidden in **Settings › General**.
+Drag the divider to resize it. Each section can be collapsed with its arrow — collapsed sections show how many items they hold so nothing looks missing — and Bookmarks, Tags, Drives, Network, Recent and Dropzone can be hidden in **Settings › Sidebar**.
 
 | Section | What it does |
 |---|---|
