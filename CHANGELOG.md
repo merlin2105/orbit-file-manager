@@ -3,6 +3,60 @@
 Alle Neuerungen dieses Forks ([merlin2105/orbit-file-manager](https://github.com/merlin2105/orbit-file-manager)), neueste zuerst. Sie betreffen die Linux-Version.
 Everything new in this fork, newest first. The changes are in the Linux version. Downloads: [Releases](https://github.com/merlin2105/orbit-file-manager/releases).
 
+## 1.0.19 – 2027-01-02
+
+### Deutsch
+
+**Neu**
+- **Theme-Editor:** Ein Stift an jedem Theme öffnet den Editor. Jede Farbe ist mit ihrer Nummer aufgelistet und lässt sich dunkler oder heller schieben oder ganz neu wählen. Beim gerade benutzten Theme siehst du jede Änderung sofort im ganzen Programm.
+- **Eigene Themes:** Gespeichert wird immer unter eigenem Namen, das Original bleibt unverändert. Deine Themes stehen in den Einstellungen unter *Eigene Themes* und lassen sich dort bearbeiten, exportieren, importieren und löschen.
+- **Speicheranalyse, Galaxie-Zoom:** Das Mausrad fliegt zu der Stelle unter dem Mauszeiger, vorbei an Sternen mit Schweif. Aus der Nähe werden auch die Namen kleiner Ordner lesbar. Ziehen am freien Platz (oder überall mit der mittleren Maustaste) verschiebt die Ansicht, der Knopf *Übersicht* fliegt zurück.
+- **Speicheranalyse, Sammelzone:** Ziehe Blasen nach unten links, auch aus mehreren Ordnern. Jede zeigt beim Überfahren alle Angaben und lässt sich mit dem roten x wieder herausnehmen. Der rote Mülleimer fragt, ob alles in den Papierkorb soll oder endgültig gelöscht wird.
+- **Speicheranalyse, neues Aussehen:** Glaskugeln, deren Farbe die Größe zeigt, von Türkis (klein) bis Orange (groß).
+
+**Schneller**
+- **Speicheranalyse:** liest Ordner schneller ein. In unseren Messungen dauerte es ein Viertel bis zwei Drittel weniger lang.
+- **Kopieren** innerhalb eines Laufwerks mit Btrfs oder XFS geht sofort und belegt zunächst keinen zusätzlichen Platz.
+- **Volle Ordner:** Die Dateiliste bleibt flüssig, auch während viele Dateien dazukommen. Große Auswahlen werden schnell wiederhergestellt.
+
+**Behoben**
+- **Speicheranalyse zeigte zu viel an:** Jetzt zählt der wirklich belegte Platz. Dateien mit mehreren Namen (Hardlinks) zählen nur einmal, und Dateien mit Lücken nur mit dem, was sie belegen. Ordner ohne Leserecht werden gemeldet, statt stillschweigend zu fehlen.
+- **Netzlaufwerke, die nicht antworten,** frieren das Fenster nicht mehr ein. Die Seitenleiste zeigt „antwortet nicht“.
+- **Hauptfenster** wird bei skalierten Bildschirmen nicht mehr von Start zu Start etwas breiter.
+- **Einstellungsfenster:** kein farbiger Rand mehr nach einem Theme-Wechsel.
+
+**Grenzen**
+- Endgültig Gelöschtes lässt sich nicht wiederherstellen. Der Benutzerordner und Ordner mit eingehängten Laufwerken lassen sich nicht in die Sammelzone ziehen.
+- Die Speicheranalyse zeigt die 23 größten Einträge eines Ordners einzeln, der Rest steht unter „Weitere Elemente“. Andere eingehängte Laufwerke zählen nicht mit.
+- Auf anderen Dateisystemen als Btrfs und XFS dauert Kopieren so lange wie bisher.
+- Getestet wurde diese Version unter KDE Plasma und in einer nachgebildeten Sitzung, nicht unter GNOME oder Hyprland.
+
+### English
+
+**New**
+- **Theme editor:** a pencil on every theme opens the editor. It lists every colour with its number; make it darker or lighter, or choose a new one. With the theme you are using, every change shows in the whole app at once.
+- **Own themes:** they are always saved under a name of their own, the original stays as it is. You find them in Settings under *Own themes*, where you can edit, export, import and delete them.
+- **Disk space, galaxy zoom:** the mouse wheel flies to where the pointer is, past stars with trails. Close up, the names of small folders can be read too. Dragging the free space (or anywhere with the middle button) moves the view, and the *Overview* button flies back.
+- **Disk space, collection:** drag bubbles to the lower left, from several folders if you like. Each shows its details when you point at it, and its red x takes it out again. The red bin asks whether to move everything to the Trash or delete it for good.
+- **Disk space, new look:** glass balls whose colour shows the size, from teal (small) to orange (big).
+
+**Faster**
+- **Disk space:** folders are read faster. In our measurements it took between a quarter and two thirds less time.
+- **Copying** within a drive that uses Btrfs or XFS is instant and takes no extra space at first.
+- **Busy folders:** the file list stays smooth while many files are being added. Large selections are restored quickly.
+
+**Fixed**
+- **Disk space showed too much:** it now counts the space really used. Files with several names (hard links) count once, and files with holes only with what they take up. Folders without read permission are reported instead of silently missing.
+- **Network drives that don't answer** no longer freeze the window. The sidebar says "not responding".
+- **Main window:** no longer gets a little wider from start to start on scaled displays.
+- **Settings window:** no coloured margin any more after changing the theme.
+
+**Limits**
+- What was deleted for good can't be restored. The home folder and folders with mounted drives can't be put into the collection.
+- Disk space shows the 23 biggest items of a folder one by one, the rest is under "Other items". Other mounted drives are not counted.
+- On file systems other than Btrfs and XFS, copying takes as long as before.
+- This version was tested on KDE Plasma and in a simulated session, not on GNOME or Hyprland.
+
 ## 1.0.18 – 2027-01-02
 
 ### Deutsch
