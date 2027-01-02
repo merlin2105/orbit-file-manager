@@ -95,21 +95,22 @@ public partial class MainWindow
     {
         if (destDir == null) return;
         Toast(sel.Count == 1 ? $"Extracting “{sel[0].Name}”…" : $"Extracting {sel.Count} items…");
-        using var activity = BeginFileActivity(Loc.T("Extracting…"));
+        var activity = BeginFileActivity(Loc.T("Extracting…"), $"→ {Display(destDir)}").SetTarget(destDir);
         try
         {
             var (archive, _) = Archives.Parse(sel[0].FullPath);
             var made = await Task.Run(() => Archives.Extract(archive, sel.Select(f => Archives.Parse(f.FullPath).inner), destDir));
+            activity.Finish(Loc.T("Completed"));
             Toast($"Extracted to {Display(destDir)}");
             Navigate(destDir, made.FirstOrDefault());
         }
-        catch (Exception ex) { Toast(ArchiveError(ex)); }
+        catch (Exception ex) { var msg = ArchiveError(ex); activity.Finish(Loc.T("Failed"), msg, isError: true); Toast(msg); }
     }
 
     /// <summary>Extract whole archive files: into a new folder named after each (default) or straight into the folder.</summary>
     async void ExtractArchiveFiles(List<FileItem> archives, bool intoOwnFolder)
     {
-        using var activity = BeginFileActivity(Loc.T("Extracting…"));
+        var activity = BeginFileActivity(Loc.T("Extracting…"), string.Join("\n", archives.Take(3).Select(a => a.Name)));
         string last = null;
         foreach (var f in archives)
         {
@@ -129,9 +130,11 @@ public partial class MainWindow
                 var path = f.FullPath;
                 await Task.Run(() => { Directory.CreateDirectory(dest); Archives.Extract(path, new[] { "" }, dest); });
                 last = dest;
+                activity.SetTarget(dest);
             }
-            catch (Exception ex) { Toast(ArchiveError(ex)); return; }
+            catch (Exception ex) { var msg = ArchiveError(ex); activity.Finish(Loc.T("Failed"), msg, isError: true); Toast(msg); return; }
         }
+        activity.Finish(Loc.T("Completed"));
         if (last != null) Toast(archives.Count == 1 ? $"Extracted to “{Display(last)}”" : $"Extracted {archives.Count} archives");
         if (last != null && intoOwnFolder && Same(IOPath.GetDirectoryName(last), current?.Path)) LoadCurrent(last);
     }
@@ -142,7 +145,7 @@ public partial class MainWindow
         var dir = IOPath.GetDirectoryName(sel[0].FullPath)!;
         var baseName = sel.Count == 1 ? (sel[0].IsDir ? sel[0].Name : IOPath.GetFileNameWithoutExtension(sel[0].Name)) : Loc.T("Archive");
         var zip = IOPath.Combine(dir, UniqueName(dir, baseName, ".zip"));
-        using var activity = BeginFileActivity(Loc.T("Compressing…"));
+        var activity = BeginFileActivity(Loc.T("Compressing…"), IOPath.GetFileName(zip)).SetTarget(dir);
         Toast($"Compressing into “{IOPath.GetFileName(zip)}”…");
         try
         {
@@ -150,12 +153,14 @@ public partial class MainWindow
             await Task.Run(() => Archives.CompressToZip(paths, zip));
             long before = sel.Where(f => !f.IsDir).Sum(f => Math.Max(0, f.Size));
             long after = new FileInfo(zip).Length;
+            activity.Finish(Loc.T("Completed"));
             Toast($"Created “{IOPath.GetFileName(zip)}” · {Fmt.Size(after)}" + (before > after && before > 0 ? $" ({100 - after * 100 / before}% smaller)" : ""));
             if (Same(dir, current.Path)) LoadCurrent(zip);
         }
         catch (Exception ex)
         {
             try { File.Delete(zip); } catch { }
+            activity.Finish(Loc.T("Failed"), ex.Message, isError: true);
             Toast("Couldn't compress: " + ex.Message);
         }
     }

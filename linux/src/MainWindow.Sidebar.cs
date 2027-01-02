@@ -14,7 +14,7 @@ public partial class MainWindow
 {
     public static readonly (string Id, string Label)[] SidebarSections =
     {
-        ("Bookmarks", "Bookmarks"), ("Tags", "Tags"), ("Drives", "Drives"),
+        ("Bookmarks", "Bookmarks"), ("Tags", "Tags"), ("SmartFolders", "Smart Folders"), ("Workspaces", "Workspaces"), ("Drives", "Drives"),
         ("Network", "Network"), ("Recent", "Recent"), ("Activity", "Activity"), ("Dropzone", "Dropzone"),
     };
 
@@ -23,7 +23,7 @@ public partial class MainWindow
     {
         var map = new Dictionary<string, Control>
         {
-            ["Bookmarks"] = SecBookmarks, ["Tags"] = SecTags, ["Drives"] = SecDrives,
+            ["Bookmarks"] = SecBookmarks, ["Tags"] = SecTags, ["SmartFolders"] = SecSmartFolders, ["Workspaces"] = SecWorkspaces, ["Drives"] = SecDrives,
             ["Network"] = SecNetwork, ["Recent"] = SecRecent, ["Activity"] = FileActivityCard, ["Dropzone"] = DropzoneBorder,
         };
         foreach (var kv in map)
@@ -38,7 +38,7 @@ public partial class MainWindow
         if (customSectionRoots.TryGetValue(key, out var custom)) return custom;
         return key switch
         {
-            "Places" => SecPlaces, "Bookmarks" => SecBookmarks, "Tags" => SecTags,
+            "Places" => SecPlaces, "Bookmarks" => SecBookmarks, "Tags" => SecTags, "SmartFolders" => SecSmartFolders, "Workspaces" => SecWorkspaces,
             "Drives" => SecDrives, "Network" => SecNetwork, "Recent" => SecRecent, _ => null
         };
     }
@@ -48,7 +48,9 @@ public partial class MainWindow
         foreach (var kv in customSectionRoots)
             if (ReferenceEquals(kv.Value, c)) return kv.Key;
         return ReferenceEquals(c, SecPlaces) ? "Places" : ReferenceEquals(c, SecBookmarks) ? "Bookmarks" :
-            ReferenceEquals(c, SecTags) ? "Tags" : ReferenceEquals(c, SecDrives) ? "Drives" :
+            ReferenceEquals(c, SecTags) ? "Tags" : ReferenceEquals(c, SecSmartFolders) ? "SmartFolders" :
+            ReferenceEquals(c, SecWorkspaces) ? "Workspaces" :
+            ReferenceEquals(c, SecDrives) ? "Drives" :
             ReferenceEquals(c, SecNetwork) ? "Network" : ReferenceEquals(c, SecRecent) ? "Recent" : null;
     }
 
@@ -59,7 +61,7 @@ public partial class MainWindow
         kids.Clear();
         foreach (var key in S.SectionOrder)
             if (SectionByKey(key) is { } c) kids.Add(c);
-        foreach (var key in new[] { "Places", "Bookmarks", "Tags", "Drives", "Network", "Recent" })
+        foreach (var key in new[] { "Places", "Bookmarks", "Tags", "SmartFolders", "Workspaces", "Drives", "Network", "Recent" })
             if (SectionByKey(key) is { } c && !kids.Contains(c)) kids.Add(c);
         foreach (var key in customSectionRoots.Keys)
             if (customSectionRoots[key] is { } c && !kids.Contains(c)) kids.Add(c);

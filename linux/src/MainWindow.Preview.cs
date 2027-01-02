@@ -40,6 +40,10 @@ public partial class MainWindow
     byte[] videoFrameBuf;
     readonly object videoFrameLock = new();
     int videoFramePosted;
+    string pdfPath;
+    int pdfTotalPages, pdfCurrentPage;
+    readonly Dictionary<int, Bitmap> pdfCache = new();
+    CancellationTokenSource pdfPageCts;
 
     static readonly HashSet<string> TextExts = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -133,15 +137,21 @@ public partial class MainWindow
     void ResetPreviewViews()
     {
         StopMedia();
+        pdfPageCts?.Cancel();
+        foreach (var b in pdfCache.Values) { try { b.Dispose(); } catch { } }
+        pdfCache.Clear();
+        pdfPath = null; pdfTotalPages = 0; pdfCurrentPage = 0;
         PvImage.Source = null;
         PvText.Text = "";
+        PvCodeText.Inlines?.Clear();
+        PvCodeLines.Text = "";
         PvPagesPanel.Children.Clear();
         PvListBox.ItemsSource = null;
         PvInfoImage.Source = null;
         PvPoster.Source = null;
         PvVideo.Source = null;
         PvNote.Text = "";
-        foreach (var el in new Control[] { PvImage, PvText, PvMediaHost, PvPages, PvList, PvInfo, PvMediaBar, PvAudioGlyph, PvPoster, PvVideo })
+        foreach (var el in new Control[] { PvImage, PvText, PvCodeScroll, PvMediaHost, PvPages, PvList, PvInfo, PvMediaBar, PvPdfBar, PvImgBar, PvAudioGlyph, PvPoster, PvVideo })
             el.IsVisible = false;
         PvLoading.IsVisible = true;
     }
@@ -248,7 +258,158 @@ public partial class MainWindow
         if (img == null) { await PreviewFallback(previewItem, path, ct, "This picture's format can't be shown here. Press Open to use its app."); return; }
         PvImage.Source = img;
         if (w > 0) PvMeta.Text += $"  ·  {w} × {h}";
+        bool editable = previewItem != null && !previewItem.IsRemote && !previewItem.InArchive && !previewItem.IsRecycled && FindMagick() != null;
+        PvImgBar.IsVisible = editable;
         Show(PvImage);
+    }
+
+    static string FindMagick() => IconService.Which("magick") ?? IconService.Which("convert");
+
+    void PvRotateLeft_Click(object sender, RoutedEventArgs e) => RunImageEdit(new[] { "-rotate", "-90" }, Loc.T("Rotated left 90°"));
+    void PvRotateRight_Click(object sender, RoutedEventArgs e) => RunImageEdit(new[] { "-rotate", "90" }, Loc.T("Rotated right 90°"));
+
+    async void PvStripExif_Click(object sender, RoutedEventArgs e)
+    {
+        var path = previewLocalPath;
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+        long before = new FileInfo(path).Length;
+        if (await ApplyMagickEdit(path, new[] { "-strip" }))
+        {
+            long after = new FileInfo(path).Length;
+            long saved = Math.Max(0, before - after);
+            Toast(saved > 0 ? string.Format(Loc.T("EXIF removed · saved {0}"), Fmt.Size(saved)) : Loc.T("EXIF metadata removed"));
+            if (previewItem != null) ShowPreview(previewItem);
+        }
+    }
+
+    async void PvCrop_Click(object sender, RoutedEventArgs e)
+    {
+        var path = previewLocalPath;
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+        var (imgW, imgH) = Orbit.Render.Dimensions(path);
+        if (imgW <= 0 || imgH <= 0) { Toast(Loc.T("Couldn't read image dimensions")); return; }
+
+        var win = new OrbitWindow { Title = Loc.T("Crop image"), Width = 560, SizeToContent = SizeToContent.Height, CanResize = false };
+        var root = new StackPanel { Children = { Ui.TitleBar(win, "\ue91b", Loc.T("Crop image"), out _, out _, win.Close), Ui.Line() } };
+        var body = new StackPanel { Spacing = 12, Margin = new Thickness(20, 14, 20, 18) };
+        body.Children.Add(Ui.Sub(string.Format(Loc.T("Original size: {0} × {1} px"), imgW, imgH)));
+
+        var previewBorder = new Border { Height = 200, CornerRadius = new CornerRadius(8), ClipToBounds = true }.Brush(Border.BackgroundProperty, "SidebarBg");
+        var previewImg = new Image { Source = PvImage.Source, Stretch = Stretch.Uniform };
+        previewBorder.Child = previewImg;
+        body.Children.Add(previewBorder);
+
+        var leftPct = new TextBox { Classes = { "field", "input" }, Text = "0", Height = 30 };
+        var topPct = new TextBox { Classes = { "field", "input" }, Text = "0", Height = 30 };
+        var widthPct = new TextBox { Classes = { "field", "input" }, Text = "100", Height = 30 };
+        var heightPct = new TextBox { Classes = { "field", "input" }, Text = "100", Height = 30 };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*"), ColumnSpacing = 8 };
+        void Col(int idx, string label, TextBox tb)
+        {
+            var sp = new StackPanel { Spacing = 4, Children = { Ui.Sub(label), tb } };
+            Grid.SetColumn(sp, idx); grid.Children.Add(sp);
+        }
+        Col(0, Loc.T("X (%)"), leftPct);
+        Col(1, Loc.T("Y (%)"), topPct);
+        Col(2, Loc.T("Width (%)"), widthPct);
+        Col(3, Loc.T("Height (%)"), heightPct);
+        body.Children.Add(grid);
+
+        var presets = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        void Preset(string label, double rw, double rh)
+        {
+            var b = Ui.Dlg(label); b.MinWidth = 0; b.Padding = new Thickness(10, 4);
+            b.Click += (_, _) =>
+            {
+                double curRatio = (double)imgW / imgH;
+                double targetRatio = rw / rh;
+                double w = 100, h = 100;
+                if (curRatio > targetRatio) w = 100 * targetRatio / curRatio;
+                else h = 100 * curRatio / targetRatio;
+                leftPct.Text = ((100 - w) / 2).ToString("0.#", CultureInfo.InvariantCulture);
+                topPct.Text = ((100 - h) / 2).ToString("0.#", CultureInfo.InvariantCulture);
+                widthPct.Text = w.ToString("0.#", CultureInfo.InvariantCulture);
+                heightPct.Text = h.ToString("0.#", CultureInfo.InvariantCulture);
+            };
+            presets.Children.Add(b);
+        }
+        Preset("1:1", 1, 1);
+        Preset("16:9", 16, 9);
+        Preset("4:3", 4, 3);
+        Preset("9:16", 9, 16);
+        body.Children.Add(presets);
+
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = Ui.Dlg(Loc.T("Cancel")); cancel.Click += (_, _) => win.Close();
+        var apply = Ui.Dlg(Loc.T("Apply crop"), primary: true);
+        (int x, int y, int w, int h)? cropRect = null;
+        apply.Click += (_, _) =>
+        {
+            if (!double.TryParse(leftPct.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var lx)
+                || !double.TryParse(topPct.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var ty)
+                || !double.TryParse(widthPct.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var wp)
+                || !double.TryParse(heightPct.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var hp))
+                return;
+            int x = Math.Clamp((int)Math.Round(imgW * lx / 100.0), 0, imgW - 2);
+            int y = Math.Clamp((int)Math.Round(imgH * ty / 100.0), 0, imgH - 2);
+            int w = Math.Clamp((int)Math.Round(imgW * wp / 100.0), 2, imgW - x);
+            int h = Math.Clamp((int)Math.Round(imgH * hp / 100.0), 2, imgH - y);
+            cropRect = (x, y, w, h);
+            win.Close();
+        };
+        btns.Children.Add(cancel); btns.Children.Add(apply);
+        body.Children.Add(btns);
+        root.Children.Add(body);
+        win.SetBody(root);
+        await win.ShowDialog(this);
+        if (cropRect is not { } r) return;
+        if (await ApplyMagickEdit(path, new[] { "-crop", $"{r.w}x{r.h}+{r.x}+{r.y}", "+repage" }))
+        {
+            Toast(string.Format(Loc.T("Cropped to {0} × {1}"), r.w, r.h));
+            if (previewItem != null) ShowPreview(previewItem);
+        }
+    }
+
+    async void RunImageEdit(string[] args, string okMessage)
+    {
+        var path = previewLocalPath;
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+        if (await ApplyMagickEdit(path, args))
+        {
+            Toast(okMessage);
+            if (previewItem != null) ShowPreview(previewItem);
+        }
+    }
+
+    async Task<bool> ApplyMagickEdit(string path, string[] ops)
+    {
+        var magick = FindMagick();
+        if (magick == null) { Toast(Loc.T("Install ImageMagick to edit images here")); return false; }
+        var ext = IOPath.GetExtension(path);
+        var tmp = path + ".orbit-edit" + ext;
+        try
+        {
+            var (ok, err) = await Task.Run(() =>
+            {
+                var psi = new ProcessStartInfo(magick) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true };
+                psi.ArgumentList.Add(path);
+                foreach (var a in ops) psi.ArgumentList.Add(a);
+                psi.ArgumentList.Add(tmp);
+                using var p = Process.Start(psi);
+                var eOut = p.StandardError.ReadToEnd();
+                p.WaitForExit(30000);
+                return (p.ExitCode == 0 && File.Exists(tmp), eOut.Trim());
+            });
+            if (!ok) { try { File.Delete(tmp); } catch { } Toast(Loc.T("Image edit failed") + (string.IsNullOrEmpty(err) ? "" : ": " + err)); return false; }
+            File.Move(tmp, path, true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            try { File.Delete(tmp); } catch { }
+            Toast(Loc.T("Image edit failed") + ": " + ex.Message);
+            return false;
+        }
     }
 
     // ---------- text / code ----------
@@ -284,12 +445,27 @@ public partial class MainWindow
             return (reader.ReadToEnd(), cut);
         }, ct);
         if (ct.IsCancellationRequested) return;
-        PvText.Text = text;
-        PvText.CaretIndex = 0;
         int lines = 1;
         foreach (var ch in text) if (ch == '\n') lines++;
         PvMeta.Text += $"  ·  {lines:N0} lines";
         if (truncated) PvNote.Text = Loc.T("Showing the first 1 MB");
+
+        var ext = previewItem?.Ext ?? IOPath.GetExtension(path);
+        if (CodeHighlighter.Supports(ext) && text.Length <= 200_000 && lines <= 4000)
+        {
+            bool dark = Application.Current?.ActualThemeVariant != Avalonia.Styling.ThemeVariant.Light;
+            var (inlines, lineNums) = CodeHighlighter.Build(text, ext, dark);
+            PvCodeLines.Text = lineNums;
+            PvCodeText.Inlines?.Clear();
+            if (PvCodeText.Inlines != null)
+                foreach (var inline in inlines) PvCodeText.Inlines.Add(inline);
+            PvCodeScroll.Offset = Vector.Zero;
+            Show(PvCodeScroll);
+            return;
+        }
+
+        PvText.Text = text;
+        PvText.CaretIndex = 0;
         Show(PvText);
     }
 
@@ -580,33 +756,79 @@ public partial class MainWindow
         try { oldBmp?.Dispose(); } catch { }
     }
 
-    // ---------- PDF (poppler's pdftoppm) ----------
+    // ---------- PDF (poppler's pdftoppm with multi-page navigation + cache) ----------
     async Task PreviewPdf(string path, CancellationToken ct)
     {
         var pdftoppm = IconService.Which("pdftoppm");
         if (pdftoppm == null) { await PreviewFallback(previewItem, path, ct, "Install poppler (pdftoppm) to preview PDFs here."); return; }
         int pages = await Task.Run(() => PdfPages(path), ct);
         if (ct.IsCancellationRequested) return;
+        pdfPath = path;
+        pdfTotalPages = Math.Max(1, pages);
+        pdfCurrentPage = 1;
         if (pages > 0) PvMeta.Text += $"  ·  {pages} page{(pages == 1 ? "" : "s")}";
-        int show = pages > 0 ? Math.Min(pages, 20) : 20;
-        if (pages > show) PvNote.Text = $"Showing the first {show} of {pages} pages";
+        PvPdfBar.IsVisible = true;
+        PvPdfPageTotal.Text = $"/ {pdfTotalPages}";
         Show(PvPages);
-        for (int i = 1; i <= show; i++)
+        await ShowPdfPage(1);
+    }
+
+    void PvPdfPrev_Click(object sender, RoutedEventArgs e) { if (pdfCurrentPage > 1) _ = ShowPdfPage(pdfCurrentPage - 1); }
+    void PvPdfNext_Click(object sender, RoutedEventArgs e) { if (pdfCurrentPage < pdfTotalPages) _ = ShowPdfPage(pdfCurrentPage + 1); }
+
+    void PvPdfPageBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        if (int.TryParse(PvPdfPageBox.Text?.Trim(), out var p))
+            _ = ShowPdfPage(Math.Clamp(p, 1, Math.Max(1, pdfTotalPages)));
+        e.Handled = true;
+    }
+
+    async Task ShowPdfPage(int page)
+    {
+        if (string.IsNullOrEmpty(pdfPath)) return;
+        var pdftoppm = IconService.Which("pdftoppm");
+        if (pdftoppm == null) return;
+        page = Math.Clamp(page, 1, Math.Max(1, pdfTotalPages));
+        pdfCurrentPage = page;
+        PvPdfPageBox.Text = page.ToString();
+        PvPdfPrev.IsEnabled = page > 1;
+        PvPdfNext.IsEnabled = page < pdfTotalPages;
+
+        pdfPageCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        pdfPageCts = cts;
+        var ct = cts.Token;
+
+        if (!pdfCache.TryGetValue(page, out var bmp))
         {
-            if (ct.IsCancellationRequested) return;
-            int page = i;
-            var bytes = await Task.Run(() => IconService.RunBytes(pdftoppm, new[] { "-png", "-singlefile", "-f", page.ToString(), "-l", page.ToString(), "-scale-to-x", "1400", "-scale-to-y", "-1", path }, 20000), ct);
-            if (ct.IsCancellationRequested) return;
-            if (bytes == null || bytes.Length < 100) break;
-            var bmp = new Bitmap(new MemoryStream(bytes));
-            PvPagesPanel.Children.Add(new Border
+            var path = pdfPath;
+            var bytes = await Task.Run(() => IconService.RunBytes(pdftoppm, new[] { "-png", "-singlefile", "-f", page.ToString(), "-l", page.ToString(), "-scale-to-x", "1600", "-scale-to-y", "-1", path }, 20000), ct);
+            if (ct.IsCancellationRequested || pdfPath != path) return;
+            if (bytes == null || bytes.Length < 100)
             {
-                Margin = new Thickness(0, 0, 0, 14), Background = Brushes.White, CornerRadius = new CornerRadius(4),
-                MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Center, BoxShadow = BoxShadows.Parse("0 2 14 0 #59000000"),
-                Child = new Image { Source = bmp, Stretch = Stretch.Uniform }
-            });
+                if (page == 1) await PreviewFallback(previewItem, path, ct, "Couldn't render this PDF.");
+                return;
+            }
+            bmp = new Bitmap(new MemoryStream(bytes));
+            if (pdfCache.Count >= 8)
+            {
+                var evict = pdfCache.Keys.OrderByDescending(k => Math.Abs(k - page)).First();
+                try { pdfCache[evict].Dispose(); } catch { }
+                pdfCache.Remove(evict);
+            }
+            pdfCache[page] = bmp;
         }
-        if (PvPagesPanel.Children.Count == 0) await PreviewFallback(previewItem, path, ct, "Couldn't render this PDF.");
+        PvPagesPanel.Children.Clear();
+        double availH = PvHost.Bounds.Height > 120 ? PvHost.Bounds.Height - 36 : 560;
+        PvPagesPanel.Children.Add(new Border
+        {
+            Margin = new Thickness(0, 4, 0, 12), Background = Brushes.White, CornerRadius = new CornerRadius(4),
+            MaxWidth = 960, MaxHeight = availH, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            BoxShadow = BoxShadows.Parse("0 2 14 0 #59000000"),
+            Child = new Image { Source = bmp, Stretch = Stretch.Uniform }
+        });
+        PvPages.Offset = Vector.Zero;
     }
 
     static int PdfPages(string path)

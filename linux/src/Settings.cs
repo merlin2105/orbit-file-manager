@@ -68,8 +68,14 @@ public sealed class AppSettings
     public List<string> HiddenSections { get; set; } = new();
     /// <summary>Order of the sidebar sections, top to bottom (Places, Bookmarks, Tags, Drives, Network, Recent, custom:*).</summary>
     public List<string> SectionOrder { get; set; } = new();
+    /// <summary>Show local Git branch and subtle status dots (modified, untracked, ahead) on folders and files.</summary>
+    public bool ShowGitStatus { get; set; } = true;
     /// <summary>User-made sidebar sections: a name and the folders pinned into them.</summary>
     public List<CustomSection> CustomSections { get; set; } = new();
+    /// <summary>Saved searches ("Smart Folders") shown in the sidebar. Null triggers starter presets on first run.</summary>
+    public List<SavedSearch> SavedSearches { get; set; }
+    /// <summary>Saved tab-session workspaces shown in the sidebar and Command Palette.</summary>
+    public List<WorkspaceEntry> Workspaces { get; set; } = new();
     /// <summary>Order of the Places entries after a drag &amp; drop (place:&lt;path&gt;, pin:&lt;path&gt;, trash).</summary>
     public List<string> PlacesOrder { get; set; } = new();
     public Dictionary<string, string> Keymap { get; set; } = new();
@@ -151,6 +157,30 @@ public sealed class AppSettings
         HiddenSections ??= new();
         PlacesOrder ??= new();
         CustomSections ??= new();
+        if (SavedSearches == null)
+        {
+            SavedSearches = new List<SavedSearch>
+            {
+                new() { Id = "pdfs-30d", Name = "PDFs (last 30 days)", Kind = "files", Scope = "all", Extensions = ".pdf", ModifiedDays = "30" },
+                new() { Id = "large-500m", Name = "Files > 500 MB", Kind = "files", Scope = "all", MinMiB = "500" },
+                new() { Id = "cad-models", Name = "CAD (.step / .3mf)", Kind = "files", Scope = "all", Extensions = ".step, .stp, .3mf" },
+            };
+        }
+        SavedSearches.RemoveAll(s => s == null || string.IsNullOrWhiteSpace(s.Name));
+        foreach (var ss in SavedSearches)
+        {
+            if (string.IsNullOrWhiteSpace(ss.Id)) ss.Id = Guid.NewGuid().ToString("N")[..8];
+            if (ss.Kind is not ("all" or "folders" or "files")) ss.Kind = "files";
+            if (ss.Scope is not ("all" or "here")) ss.Scope = "all";
+        }
+        Workspaces ??= new();
+        Workspaces.RemoveAll(w => w == null || string.IsNullOrWhiteSpace(w.Name));
+        foreach (var w in Workspaces)
+        {
+            if (string.IsNullOrWhiteSpace(w.Id)) w.Id = Guid.NewGuid().ToString("N")[..8];
+            w.Tabs ??= new();
+            w.Tabs = w.Tabs.Where(t => !string.IsNullOrWhiteSpace(t)).ToList();
+        }
         CustomSections.RemoveAll(c => c == null);
         foreach (var cs in CustomSections)
         {
@@ -165,7 +195,7 @@ public sealed class AppSettings
             ["Lesezeichen"] = "Bookmarks", ["Stichwörter"] = "Tags", ["Laufwerke"] = "Drives",
             ["Netzwerk"] = "Network", ["Zuletzt"] = "Recent",
         };
-        var allowedHidden = new List<string> { "Bookmarks", "Tags", "Drives", "Network", "Recent", "Activity", "Dropzone" };
+        var allowedHidden = new List<string> { "Bookmarks", "Tags", "SmartFolders", "Workspaces", "Drives", "Network", "Recent", "Activity", "Dropzone" };
         foreach (var cs in CustomSections) allowedHidden.Add("custom:" + cs.Id);
         var fixedHidden = new List<string>();
         foreach (var h in HiddenSections)
@@ -175,7 +205,7 @@ public sealed class AppSettings
         }
         HiddenSections = fixedHidden;
         SectionOrder ??= new();
-        string[] sectionKeys = { "Places", "Bookmarks", "Tags", "Drives", "Network", "Recent" };
+        string[] sectionKeys = { "Places", "Bookmarks", "Tags", "SmartFolders", "Workspaces", "Drives", "Network", "Recent" };
         var allowedKeys = new List<string>(sectionKeys);
         foreach (var cs in CustomSections) allowedKeys.Add("custom:" + cs.Id);
         var cleanOrder = new List<string>();
@@ -289,4 +319,29 @@ public sealed class CustomSection
     public string Id { get; set; }
     public string Name { get; set; }
     public List<string> Paths { get; set; } = new();
+}
+
+/// <summary>A saved search ("Smart Folder") pinned to the sidebar.</summary>
+public sealed class SavedSearch
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Query { get; set; } = "";
+    public string Kind { get; set; } = "files";
+    public string Scope { get; set; } = "all";
+    public string RootPath { get; set; } = "";
+    public string Extensions { get; set; } = "";
+    public string MinMiB { get; set; } = "";
+    public string MaxMiB { get; set; } = "";
+    public string ModifiedDays { get; set; } = "";
+}
+
+/// <summary>A saved tab session ("Workspace") that restores a set of tabs in one click.</summary>
+public sealed class WorkspaceEntry
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public List<string> Tabs { get; set; } = new();
+    public int ActiveIndex { get; set; }
+    public string SplitPath { get; set; } = "";
 }

@@ -70,14 +70,19 @@ public static class FileOps
     {
         var list = src.ToList();
         if (list.Count == 0) return;
-        var activity = (owner as MainWindow)?.BeginFileActivity(Loc.T("Deleting…"));
+        var cts = new CancellationTokenSource();
+        var activity = (owner as MainWindow)?.BeginFileActivity(Loc.T("Deleting…"),
+            string.Join("\n", list.Take(3)) + (list.Count > 3 ? "\n…" : ""));
+        activity?.SetCancel(() => cts.Cancel());
         _ = Task.Run(async () =>
         {
-            using var deleteActivity = activity;
             var failed = new List<(string path, string error)>();
             var trashed = new List<(string orig, string data, string info)>();
+            int processed = 0;
+            bool cancelled = false;
             foreach (var p in list)
             {
+                if (cts.IsCancellationRequested) { cancelled = true; break; }
                 try
                 {
                     if (recycle)
@@ -89,11 +94,13 @@ public static class FileOps
                 }
                 catch (Exception ex)
                 {
-                    if (recycle && RecycleBin.GioTrash(p)) continue;
+                    if (recycle && RecycleBin.GioTrash(p)) { processed++; continue; }
                     failed.Add((p, ex.Message));
                 }
+                processed++;
+                activity?.Report(100.0 * processed / list.Count);
             }
-            if (failed.Count > 0 && recycle)
+            if (failed.Count > 0 && recycle && !cancelled)
             {
                 // like Windows' "too big for the Recycle Bin" warning: offer to delete for good instead
                 var names = string.Join("\n", failed.Take(5).Select(f => "• " + Path.GetFileName(f.path)));
@@ -127,7 +134,16 @@ public static class FileOps
                 });
             }
             if (failed.Count > 0)
+            {
+                var details = string.Join("\n", failed.Select(f => $"{Path.GetFileName(f.path)}: {f.error}"));
+                activity?.Finish(Loc.T("Failed"), details, isError: true);
                 Failed?.Invoke(failed.Count == 1 ? $"Couldn't delete “{Path.GetFileName(failed[0].path)}”: {failed[0].error}" : $"Couldn't delete {failed.Count} items: {failed[0].error}");
+            }
+            else if (cancelled)
+                activity?.Finish(Loc.T("Cancelled"), cancelled: true);
+            else
+                activity?.Finish(Loc.T("Completed"));
+            cts.Dispose();
             try { done?.Invoke(); } catch { }
         });
     }
@@ -158,6 +174,8 @@ public static class FileOps
         public volatile bool Measured;
         public string Current;
         public CancellationTokenSource Cts = new();
+        public ManualResetEventSlim PauseGate = new(true);
+        public volatile bool Paused;
         public Conflict Policy = Conflict.Ask;
         public Window Owner;
         public Action HideProgress, ShowProgressSoon;
@@ -169,24 +187,34 @@ public static class FileOps
         if (src.Count == 0 || dest == null) return;
         var job = new Job { Verb = verb, Owner = owner, Policy = renameOnCollision ? Conflict.KeepBoth : Conflict.Ask };
         var activity = (owner as MainWindow)?.BeginFileActivity(verb, $"{string.Join("\n", src.Take(3))}{(src.Count > 3 ? "\n…" : "")}\n→ {dest}");
+        var sample = System.Diagnostics.Stopwatch.StartNew();
+        long lastCopiedBytes = 0;
+        string speed = null;
+        void SetPaused(bool p)
+        {
+            job.Paused = p;
+            if (p) { job.PauseGate.Reset(); speed = null; }
+            else { lastCopiedBytes = Interlocked.Read(ref job.CopiedBytes); sample.Restart(); job.PauseGate.Set(); }
+            activity?.SetPausedState(p);
+        }
+        activity?.SetTarget(dest)
+            .SetCancel(() => { job.Paused = false; job.PauseGate.Set(); job.Cts.Cancel(); })
+            .SetPause(SetPaused);
         ProgressWindow win = null;
         var showTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         showTimer.Tick += (_, _) =>
         {
             showTimer.Stop();
-            win = new ProgressWindow(job.Verb, src.Count, dest, () => job.Cts.Cancel());
+            win = new ProgressWindow(job.Verb, src.Count, dest, () => { job.Paused = false; job.PauseGate.Set(); job.Cts.Cancel(); }, p => SetPaused(p));
             win.Show(owner);
-            win.Update(job.DoneBytes, job.TotalBytes, job.Current);
+            win.Update(job.DoneBytes, job.TotalBytes, job.Current, speed, job.Paused);
         };
-        var sample = System.Diagnostics.Stopwatch.StartNew();
-        long lastCopiedBytes = 0;
-        string speed = null;
         var tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         tick.Tick += (_, _) =>
         {
             long doneBytes = Interlocked.Read(ref job.DoneBytes);
             long totalBytes = job.Measured ? job.TotalBytes : 0;
-            if (sample.ElapsedMilliseconds >= 1000)
+            if (!job.Paused && sample.ElapsedMilliseconds >= 1000)
             {
                 long copiedBytes = Interlocked.Read(ref job.CopiedBytes);
                 speed = copiedBytes > 0
@@ -195,8 +223,8 @@ public static class FileOps
                 lastCopiedBytes = copiedBytes;
                 sample.Restart();
             }
-            win?.Update(doneBytes, totalBytes, job.Current, speed);
-            activity?.Report(totalBytes > 0 ? Math.Clamp(100.0 * doneBytes / totalBytes, 0, 100) : null, speed);
+            win?.Update(doneBytes, totalBytes, job.Current, job.Paused ? null : speed, job.Paused);
+            activity?.Report(totalBytes > 0 ? Math.Clamp(100.0 * doneBytes / totalBytes, 0, 100) : null, job.Paused ? null : speed);
         };
         job.HideProgress = () => { showTimer.Stop(); win?.Close(); win = null; };
         job.ShowProgressSoon = showTimer.Start;
@@ -214,6 +242,7 @@ public static class FileOps
                 job.Measured = true;
                 foreach (var (s, size) in sources)
                 {
+                    job.PauseGate.Wait(job.Cts.Token);
                     job.Cts.Token.ThrowIfCancellationRequested();
                     var name = Path.GetFileName(s.TrimEnd('/'));
                     var target = Path.Combine(dest, name);
@@ -245,9 +274,15 @@ public static class FileOps
                 showTimer.Stop();
                 tick.Stop();
                 win?.Close();
-                activity?.Finish(job.Errors.Count > 0 ? $"{Loc.T("Failed")} · {job.Errors[0]}"
-                    : job.Cts.IsCancellationRequested ? Loc.T("Cancelled") : Loc.T("Completed"));
+                if (job.Errors.Count > 0)
+                    activity?.Finish(Loc.T("Failed"), string.Join("\n", job.Errors), isError: true);
+                else if (job.Cts.IsCancellationRequested)
+                    activity?.Finish(Loc.T("Cancelled"), cancelled: true);
+                else
+                    activity?.Finish(Loc.T("Completed"));
             });
+            job.PauseGate.Dispose();
+            job.Cts.Dispose();
             if (job.Errors.Count > 0)
                 Failed?.Invoke(job.Errors.Count == 1 ? $"Couldn't {(move ? "move" : "copy")}: {job.Errors[0]}" : $"{job.Errors.Count} items couldn't be {(move ? "moved" : "copied")}: {job.Errors[0]}");
             try { done?.Invoke(); } catch { }
@@ -285,6 +320,7 @@ public static class FileOps
     static string Transfer(string src, string target, Job job, bool move)
     {
         var ct = job.Cts.Token;
+        job.PauseGate.Wait(ct);
         ct.ThrowIfCancellationRequested();
         var info = new FileInfo(src);
         bool isLink = info.LinkTarget != null;
@@ -345,6 +381,7 @@ public static class FileOps
                     int n;
                     while ((n = i.Read(buf, 0, buf.Length)) > 0)
                     {
+                        job.PauseGate.Wait(ct);
                         if (ct.IsCancellationRequested) break;
                         o.Write(buf, 0, n);
                         Interlocked.Add(ref job.DoneBytes, n);
@@ -428,7 +465,10 @@ public sealed class ProgressWindow : OrbitWindow
     readonly int count;
     readonly string verb, dest;
 
-    public ProgressWindow(string verb, int count, string dest, Action cancel)
+    readonly Button pauseBtn;
+    bool paused;
+
+    public ProgressWindow(string verb, int count, string dest, Action cancel, Action<bool> setPaused = null)
     {
         this.verb = verb;
         this.count = count;
@@ -447,17 +487,36 @@ public sealed class ProgressWindow : OrbitWindow
         detail = new TextBlock { FontSize = 12, Margin = new Thickness(0, 8, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         detail.Bind(TextBlock.ForegroundProperty, detail.GetResourceObservable("MutedBrush"));
         stack.Children.Add(detail);
-        var b = new Button { Content = Loc.T("Cancel"), Classes = { "dlg" }, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+        if (setPaused != null)
+        {
+            pauseBtn = new Button { Content = Loc.T("Pause"), Classes = { "dlg" } };
+            pauseBtn.Click += (_, _) =>
+            {
+                paused = !paused;
+                pauseBtn.Content = Loc.T(paused ? "Resume" : "Pause");
+                setPaused(paused);
+            };
+            btns.Children.Add(pauseBtn);
+        }
+        var b = new Button { Content = Loc.T("Cancel"), Classes = { "dlg" } };
         b.Click += (_, _) => { cancel(); detail.Text = Loc.T("Stopping…"); };
-        stack.Children.Add(b);
+        btns.Children.Add(b);
+        stack.Children.Add(btns);
         SetBody(stack);
     }
 
-    public void Update(long done, long total, string current, string speed = null)
+    public void Update(long done, long total, string current, string speed = null, bool isPaused = false)
     {
+        if (pauseBtn != null && isPaused != paused)
+        {
+            paused = isPaused;
+            pauseBtn.Content = Loc.T(paused ? "Resume" : "Pause");
+        }
         bar.Value = total > 0 ? Math.Min(1, (double)done / total) : 0;
-        bar.IsIndeterminate = total == 0;
-        detail.Text = (total > 0 ? $"{Fmt.Size(done)} of {Fmt.Size(total)}" : "Preparing…") + (speed == null ? "" : "  ·  " + speed)
+        bar.IsIndeterminate = total == 0 && !isPaused;
+        var state = isPaused ? Loc.T("Paused") + "  ·  " : "";
+        detail.Text = state + (total > 0 ? $"{Fmt.Size(done)} of {Fmt.Size(total)}" : "Preparing…") + (speed == null ? "" : "  ·  " + speed)
             + (string.IsNullOrEmpty(current) ? "" : "  ·  " + current);
     }
 }

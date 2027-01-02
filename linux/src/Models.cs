@@ -57,6 +57,38 @@ public sealed class FileItem : ObservableObject
         OnChanged(nameof(ComparedName));
     }
 
+    string gitStatus;
+    static readonly IBrush GitModBrush = new SolidColorBrush(Color.Parse("#F59E0B"));
+    static readonly IBrush GitNewBrush = new SolidColorBrush(Color.Parse("#4ADE80"));
+    static readonly IBrush GitStagedBrush = new SolidColorBrush(Color.Parse("#38BDF8"));
+    static readonly IBrush GitConflictBrush = new SolidColorBrush(Color.Parse("#F38BA8"));
+
+    public bool HasGitStatus => gitStatus != null;
+    public IBrush GitStatusBrush => gitStatus switch
+    {
+        "conflict" => GitConflictBrush,
+        "modified" => GitModBrush,
+        "staged" => GitStagedBrush,
+        "untracked" => GitNewBrush,
+        _ => null,
+    };
+    public string GitStatusTip => gitStatus switch
+    {
+        "conflict" => Loc.T("Git: conflict"),
+        "modified" => Loc.T("Git: modified"),
+        "staged" => Loc.T("Git: staged"),
+        "untracked" => Loc.T("Git: untracked"),
+        _ => null,
+    };
+    internal void SetGitStatus(string value)
+    {
+        if (gitStatus == value) return;
+        gitStatus = value;
+        OnChanged(nameof(HasGitStatus));
+        OnChanged(nameof(GitStatusBrush));
+        OnChanged(nameof(GitStatusTip));
+    }
+
     public string FullPath { get; set; }
     public bool IsDir { get; private set; }
     public long Size { get; private set; }
@@ -303,9 +335,10 @@ public sealed class FileItem : ObservableObject
     void Fill(FileSystemInfo info)
     {
         Attributes = info.Attributes;
-        try { IsLink = info.LinkTarget != null; } catch { }
+        try { if ((Attributes & FileAttributes.ReparsePoint) != 0) IsLink = info.LinkTarget != null; } catch { }
         Modified = info.LastWriteTime;
-        Added = Posix.AddedTime(FullPath, IsDir, out var added) ? added : (IsDir ? DateTime.MinValue : Modified);
+        Added = !Drives.IsOrbitRcloneMount(FullPath) && Posix.AddedTime(FullPath, IsDir, out var added)
+            ? added : (IsDir ? DateTime.MinValue : Modified);
         long len = 0;
         if (!IsDir && info is FileInfo fi) { try { len = fi.Length; } catch { } }
         Size = IsDir ? -1 : len;

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -160,6 +161,9 @@ public sealed class PropertiesWindow : OrbitWindow
         }
 
         // attributes (local only)
+        if (single && !first.IsDir && !first.IsRemote && !first.InArchive)
+            AddChecksumSection(stack, first.FullPath);
+
         var attrPanel = new StackPanel { Margin = new Thickness(22, 4, 22, 0) };
         attrPanel.Children.Add(Ui.Line(new Thickness(0, 0, 0, 14)));
         var attrRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -381,6 +385,188 @@ public sealed class PropertiesWindow : OrbitWindow
     {
         var v = values.Distinct().ToList();
         return v.Count == 1 ? v[0] : null;
+    }
+
+    void AddChecksumSection(StackPanel stack, string path)
+    {
+        var panel = new StackPanel { Margin = new Thickness(22, 4, 22, 6), Spacing = 7 };
+        panel.Children.Add(Ui.Line(new Thickness(0, 0, 0, 8)));
+
+        var hdr = new DockPanel();
+        var calcBtn = Ui.Dlg(Loc.T("Calculate SHA-256"));
+        calcBtn.MinWidth = 0; calcBtn.Padding = new Thickness(10, 4);
+        var copyBtn = Ui.Dlg(Loc.T("Copy"));
+        copyBtn.MinWidth = 0; copyBtn.Padding = new Thickness(10, 4);
+        copyBtn.IsVisible = false;
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { copyBtn, calcBtn } };
+        DockPanel.SetDock(btns, Dock.Right);
+        hdr.Children.Add(btns);
+        hdr.Children.Add(new TextBlock { Text = "SHA-256", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.Medium }.Brush(TextBlock.ForegroundProperty, "MutedBrush"));
+        panel.Children.Add(hdr);
+
+        var hashBox = new TextBox
+        {
+            Classes = { "val" },
+            FontFamily = (FontFamily)Application.Current.FindResource("MonoFont"),
+            FontSize = 11.5,
+            Margin = new Thickness(0),
+            IsVisible = false,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        panel.Children.Add(hashBox);
+
+        var verifyBox = Ui.Field("");
+        verifyBox.PlaceholderText = Loc.T("Paste SHA-256 hash to verify…");
+        verifyBox.Height = 30;
+        verifyBox.FontSize = 11.5;
+        verifyBox.FontFamily = (FontFamily)Application.Current.FindResource("MonoFont");
+        var verifyStatus = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        panel.Children.Add(verifyBox);
+        panel.Children.Add(verifyStatus);
+
+        string computedHash = null;
+        string expectedFromFile = TryReadExpectedSha256(path, out var shaSource);
+        if (expectedFromFile != null)
+        {
+            verifyBox.Text = expectedFromFile;
+            verifyStatus.Text = string.Format(Loc.T("Loaded checksum from {0}"), System.IO.Path.GetFileName(shaSource));
+            verifyStatus.Brush(TextBlock.ForegroundProperty, "MutedBrush");
+            verifyStatus.IsVisible = true;
+        }
+
+        void UpdateVerify()
+        {
+            if (computedHash == null) return;
+            var expect = NormalizeHash(verifyBox.Text);
+            if (expect.Length == 0) { verifyStatus.IsVisible = false; return; }
+            bool match = string.Equals(computedHash, expect, StringComparison.OrdinalIgnoreCase);
+            verifyStatus.Text = match ? "✓ " + Loc.T("SHA-256 matches") : "✕ " + Loc.T("SHA-256 mismatch!");
+            verifyStatus.Foreground = new SolidColorBrush(Color.Parse(match ? "#A6E3A1" : "#F38BA8"));
+            verifyStatus.IsVisible = true;
+        }
+
+        verifyBox.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) UpdateVerify(); };
+        copyBtn.Click += async (_, _) =>
+        {
+            if (computedHash == null || TopLevel.GetTopLevel(this)?.Clipboard is not { } cb) return;
+            await cb.SetTextAsync(computedHash);
+            copyBtn.Content = Loc.T("Copied");
+        };
+
+        async void Calculate()
+        {
+            calcBtn.IsEnabled = false;
+            hashBox.IsVisible = true;
+            hashBox.Text = Loc.T("Calculating…");
+            try
+            {
+                computedHash = await Task.Run(() => DuplicateWindow.ComputeSha256(path, cts.Token), cts.Token);
+                hashBox.Text = computedHash;
+                copyBtn.IsVisible = true;
+                calcBtn.Content = Loc.T("Recalculate");
+                UpdateVerify();
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { hashBox.Text = ex.Message; }
+            finally { calcBtn.IsEnabled = true; }
+        }
+        calcBtn.Click += (_, _) => Calculate();
+        if (expectedFromFile != null) Opened += (_, _) => Calculate();
+
+        // Also handle clicking a .sha256 file itself: offer one-click verification of referenced file
+        if (path.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".sha256sum", StringComparison.OrdinalIgnoreCase))
+        {
+            var target = TryReadSha256FileTarget(path, out var expectedHash);
+            if (target != null && expectedHash != null)
+            {
+                var sideInfo = Ui.Sub(string.Format(Loc.T("Verifies: {0}"), System.IO.Path.GetFileName(target)));
+                panel.Children.Insert(1, sideInfo);
+                verifyBox.Text = expectedHash;
+                Opened += async (_, _) =>
+                {
+                    if (!File.Exists(target))
+                    {
+                        verifyStatus.Text = Loc.T("Target file not found");
+                        verifyStatus.Foreground = new SolidColorBrush(Color.Parse("#F38BA8"));
+                        verifyStatus.IsVisible = true;
+                        return;
+                    }
+                    try
+                    {
+                        var actual = await Task.Run(() => DuplicateWindow.ComputeSha256(target, cts.Token), cts.Token);
+                        bool ok = string.Equals(actual, expectedHash, StringComparison.OrdinalIgnoreCase);
+                        verifyStatus.Text = ok ? "✓ " + Loc.T("Referenced file matches SHA-256") : "✕ " + Loc.T("Referenced file mismatch!");
+                        verifyStatus.Foreground = new SolidColorBrush(Color.Parse(ok ? "#A6E3A1" : "#F38BA8"));
+                        verifyStatus.IsVisible = true;
+                    }
+                    catch { }
+                };
+            }
+        }
+        stack.Children.Add(panel);
+    }
+
+    static string NormalizeHash(string s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return "";
+        var tok = s.Trim().Split(new[] { ' ', '\t', '*' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+        return tok.Length == 64 && tok.All(Uri.IsHexDigit) ? tok.ToLowerInvariant() : "";
+    }
+
+    static string TryReadExpectedSha256(string filePath, out string sourceFile)
+    {
+        sourceFile = null;
+        var sidecar = filePath + ".sha256";
+        if (File.Exists(sidecar))
+        {
+            try
+            {
+                var h = NormalizeHash(File.ReadAllText(sidecar));
+                if (h.Length == 64) { sourceFile = sidecar; return h; }
+            }
+            catch { }
+        }
+        var name = System.IO.Path.GetFileName(filePath);
+        var dir = System.IO.Path.GetDirectoryName(filePath);
+        if (dir == null) return null;
+        foreach (var sums in new[] { System.IO.Path.Combine(dir, "SHA256SUMS"), System.IO.Path.Combine(dir, "SHA256SUMS.txt") })
+        {
+            if (!File.Exists(sums)) continue;
+            try
+            {
+                foreach (var line in File.ReadAllLines(sums))
+                {
+                    var parts = line.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (parts.Length >= 2 && string.Equals(parts[^1].TrimStart('*'), name, StringComparison.Ordinal))
+                    {
+                        var h = NormalizeHash(parts[0]);
+                        if (h.Length == 64) { sourceFile = sums; return h; }
+                    }
+                }
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    static string TryReadSha256FileTarget(string shaPath, out string expectedHash)
+    {
+        expectedHash = null;
+        try
+        {
+            var line = File.ReadLines(shaPath).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l));
+            if (line == null) return null;
+            var parts = line.Trim().Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            var h = NormalizeHash(parts[0]);
+            if (h.Length != 64) return null;
+            expectedHash = h;
+            var dir = System.IO.Path.GetDirectoryName(shaPath)!;
+            if (parts.Length >= 2) return System.IO.Path.Combine(dir, parts[^1].TrimStart('*'));
+            if (shaPath.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase))
+                return shaPath[..^7];
+        }
+        catch { }
+        return null;
     }
 
     void Attr_Click(object sender, Avalonia.Interactivity.RoutedEventArgs e)

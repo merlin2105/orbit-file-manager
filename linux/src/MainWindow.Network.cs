@@ -31,7 +31,7 @@ public partial class MainWindow
         }
         foreach (var s in S.Servers)
         {
-            bool cloud = s.Protocol is "gdrive" or "dropbox";
+            bool cloud = s.IsCloud;
             var mounted = cloud ? CloudMount.MountedPath(s.Host) : null;
             bool connected = cloud ? mounted != null : s.Protocol == "sftp" ? Sftp.IsConnected(s.Location) : NetMount.LocalPathFor(s.Location) != null;
             Network.Add(new SideItem
@@ -48,7 +48,7 @@ public partial class MainWindow
                     : $"{s.Protocol.ToUpperInvariant()} · {s.Location}"
             });
         }
-        Network.Add(new SideItem { Name = Loc.T("Connect to server…"), Path = "connect:", Glyph = "", Kind = "connect", ToolTipText = Loc.T("SMB / Samba, SFTP (SSH), WebDAV, Google Drive or Dropbox") });
+        Network.Add(new SideItem { Name = Loc.T("Connect to server…"), Path = "connect:", Glyph = "", Kind = "connect", ToolTipText = Loc.T("SMB / Samba, SFTP (SSH), WebDAV or Cloud (rclone)") });
         NetworkBlock.IsVisible = Network.Count > 0;
         MarkActive();
     }
@@ -71,6 +71,12 @@ public partial class MainWindow
         menu.Items.Add(new Separator());
         menu.Items.Add(MI(Loc.T("Remove from sidebar"), "", () =>
         {
+            if (e.IsCloud)
+            {
+                var mountedAt = CloudMount.MountedPath(e.Host);
+                if (mountedAt != null && current?.Path != null && current.Path.StartsWith(mountedAt, StringComparison.Ordinal)) Navigate(Home);
+                CloudMount.Unmount(e.Host);
+            }
             S.Servers.Remove(e);
             RebuildNetwork();
             SaveSoon();
@@ -80,17 +86,30 @@ public partial class MainWindow
     async void ShowConnectDialog(ServerEntry edit)
     {
         var dlg = new ConnectDialog(this, edit?.Clone());
-        if (await dlg.ShowDialog<bool>(this) != true) return;
+        void RemoveDeletedRemote(string name)
+        {
+            var mountRoot = CloudMount.MountPathFor(name);
+            if (current?.Path != null && current.Path.StartsWith(mountRoot, StringComparison.Ordinal))
+                Navigate(Home);
+            if (S.Servers.RemoveAll(x => x.IsCloud && string.Equals(x.Host, name, StringComparison.OrdinalIgnoreCase)) > 0)
+            {
+                RebuildNetwork();
+                SaveSoon();
+            }
+        }
+        dlg.OnRemoteDeleted = RemoveDeletedRemote;
+        var accepted = await dlg.ShowDialog<bool>(this);
+        if (accepted != true) return;
         if (dlg.OpenPath != null) { Navigate(dlg.OpenPath); return; }
         if (dlg.Result == null) return;
         var s = dlg.Result;
-        bool cloud = s.Protocol is "gdrive" or "dropbox";
+        bool cloud = s.IsCloud;
         if (edit != null)
         {
             int i = S.Servers.IndexOf(edit);
             if (i >= 0) S.Servers[i] = s; else S.Servers.Add(s);
         }
-        else if (dlg.Save && !S.Servers.Any(x => cloud ? x.Protocol == s.Protocol && Same(x.Host, s.Host) : Same(x.Location, s.Location)))
+        else if (dlg.Save && !S.Servers.Any(x => cloud ? x.IsCloud && Same(x.Host, s.Host) : Same(x.Location, s.Location)))
         {
             S.Servers.Add(s);
         }
@@ -105,7 +124,7 @@ public partial class MainWindow
     async Task ConnectServer(ServerEntry s, bool newTab, string password)
     {
         if (s == null) return;
-        if (s.Protocol is "gdrive" or "dropbox") { await ConnectCloud(s, newTab); return; }
+        if (s.IsCloud) { await ConnectCloud(s, newTab); return; }
         Toast($"Connecting to {s.Host}…");
         if (s.Protocol == "sftp")
         {
@@ -282,7 +301,7 @@ public partial class MainWindow
         });
     }
 
-    /// <summary>Google Drive / Dropbox through rclone: sign in once in the browser, then mount it as a folder.</summary>
+    /// <summary>Cloud remotes through rclone: sign in once in the browser (or terminal), then mount as a folder.</summary>
     async Task ConnectCloud(ServerEntry s, bool newTab)
     {
         var root = CloudMount.MountedPath(s.Host);
@@ -291,11 +310,11 @@ public partial class MainWindow
             var rclone = CloudMount.FindRclone();
             if (rclone == null || !CloudMount.FuseInstalled())
             {
-                Toast($"Mounting {s.DisplayName} needs rclone and FUSE — see Connect to server › {s.DisplayName}.");
+                Toast($"Mounting {s.DisplayName} needs rclone and FUSE — see Connect to server › rclone.");
                 return;
             }
             Toast($"Signing in to {s.DisplayName} — finish in your browser if it opens…");
-            var err = await CloudMount.EnsureRemoteAsync(rclone, s.Host, s.Protocol);
+            var err = await CloudMount.EnsureRemoteAsync(rclone, s.Host, s.Protocol, s.RemoteType);
             if (err != null) { Toast(err); return; }
             Toast($"Mounting {s.DisplayName}…");
             string mountErr;
@@ -311,7 +330,7 @@ public partial class MainWindow
 
     void DisconnectServer(ServerEntry e)
     {
-        if (e.Protocol is "gdrive" or "dropbox")
+        if (e.IsCloud)
         {
             var mountedAt = CloudMount.MountedPath(e.Host);
             if (mountedAt != null && current?.Path != null && current.Path.StartsWith(mountedAt, StringComparison.Ordinal)) Navigate(Home);
@@ -408,14 +427,15 @@ public partial class MainWindow
                 if (!await Dialog.Ask(this, "Upload", $"{what} on the server. Replace?", "Replace", Loc.T("Cancel"), yesIsDefault: false)) return;
             }
         }
-        using var activity = BeginFileActivity(Loc.T("Uploading…"));
+        var activity = BeginFileActivity(Loc.T("Uploading…"), $"{files.Length} → {remoteDir}").SetTarget(remoteDir);
         Toast(files.Length == 1 ? $"Uploading “{IOPath.GetFileName(files[0])}”…" : $"Uploading {files.Length} items…");
         try
         {
             await Task.Run(() => { foreach (var f in files) Sftp.Upload(f, remoteDir); });
+            activity.Finish(Loc.T("Completed"));
             Toast(files.Length == 1 ? "Upload complete" : $"Uploaded {files.Length} items");
         }
-        catch (Exception ex) { Toast("Upload failed: " + Sftp.Describe(ex)); }
+        catch (Exception ex) { var msg = Sftp.Describe(ex); activity.Finish(Loc.T("Failed"), msg, isError: true); Toast("Upload failed: " + msg); }
         if (current != null && Same(current.Path, remoteDir)) LoadCurrent(keepSelection: true);
     }
 
@@ -423,7 +443,7 @@ public partial class MainWindow
     {
         targetDir ??= Xdg.UserDir("DOWNLOAD", "Downloads");
         Directory.CreateDirectory(targetDir);
-        using var activity = BeginFileActivity(Loc.T("Downloading…"));
+        var activity = BeginFileActivity(Loc.T("Downloading…"), $"{sel.Count} → {Display(targetDir)}").SetTarget(targetDir);
         Toast(sel.Count == 1 ? $"Downloading “{sel[0].Name}”…" : $"Downloading {sel.Count} items…");
         var done = new List<string>();
         try
@@ -440,9 +460,10 @@ public partial class MainWindow
                     done.Add(dest);
                 }
             });
+            activity.Finish(Loc.T("Completed"));
             Toast(done.Count == 1 ? $"Saved to {Display(targetDir)}: {IOPath.GetFileName(done[0])}" : $"Saved {done.Count} items to {Display(targetDir)}");
         }
-        catch (Exception ex) { Toast("Download failed: " + Sftp.Describe(ex)); }
+        catch (Exception ex) { var msg = Sftp.Describe(ex); activity.Finish(Loc.T("Failed"), msg, isError: true); Toast("Download failed: " + msg); }
     }
 
     async void CopyRemoteToClipboard(List<FileItem> sel)

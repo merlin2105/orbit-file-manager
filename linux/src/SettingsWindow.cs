@@ -567,6 +567,13 @@ public sealed class SettingsWindow : OrbitWindow
         recentWindowRow = Ui.Row(rw);
         recentWindowRow.Opacity = S.ShowRecentAdded ? 1 : 0.6;
         p.Children.Add(recentWindowRow);
+
+        var gitCheck = Ui.Check(null, S.ShowGitStatus);
+        gitCheck.Click += (_, _) => main.SetShowGitStatus(gitCheck.IsChecked == true);
+        p.Children.Add(Ui.SettingRow(
+            Loc.T("Show Git status"),
+            Loc.T("Shows the local Git branch and subtle status dots (modified, untracked, ahead) inside repositories. Works locally — no GitHub login needed."),
+            gitCheck));
     }
 
     StackPanel customSectionsPanel;

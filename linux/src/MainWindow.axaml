@@ -41,6 +41,8 @@
         <DockPanel IsVisible="{Binding IsFile}" Opacity="{Binding ItemOpacity}" ToolTip.Tip="{Binding Tip}" ToolTip.ShowDelay="1200">
           <TextBlock DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="9" Foreground="{DynamicResource MutedBrush}"
                      VerticalAlignment="Center" Margin="6,0,0,0" IsVisible="{Binding IsDir}"/>
+          <Ellipse DockPanel.Dock="Right" Width="7" Height="7" Fill="{Binding GitStatusBrush}" IsVisible="{Binding HasGitStatus}"
+                   ToolTip.Tip="{Binding GitStatusTip}" VerticalAlignment="Center" Margin="5,0,0,0"/>
           <Image DockPanel.Dock="Left" Source="{Binding SmallIcon}" Width="{DynamicResource ColumnsIconSize}" Height="{DynamicResource ColumnsIconSize}" Margin="0,0,9,0" RenderOptions.BitmapInterpolationMode="HighQuality"/>
           <Grid>
             <TextBlock Text="{Binding ComparedName}" FontSize="{DynamicResource ColumnsRowFont}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsVisible="{Binding NameVisible}"/>
@@ -114,6 +116,30 @@
                 <StackPanel IsVisible="{Binding #TglTags.IsChecked}">
                   <TextBlock x:Name="NoTags" Text="{local:Tr 'No tags — right-click a file › Tags'}" Foreground="{DynamicResource MutedBrush}" FontSize="12.5" Margin="10,4,0,4"/>
                   <ItemsControl ItemsSource="{Binding TagItems}" ItemTemplate="{StaticResource SideTemplate}"/>
+                </StackPanel>
+              </StackPanel>
+
+              <StackPanel x:Name="SecSmartFolders">
+                <Grid ColumnDefinitions="*,Auto">
+                  <ToggleButton x:Name="TglSmartFolders" Classes="section" Tag="{Binding SmartFolders.Count}" ToolTip.Tip="{local:Tr 'Click to show or hide'}" Content="{local:Tr 'Smart Folders'}"/>
+                  <Button Grid.Column="1" Classes="icon small" Content="&#xE710;" FontSize="11" VerticalAlignment="Center" Margin="0,2,2,0"
+                          Click="AddSmartFolder_Click" ToolTip.Tip="{local:Tr 'New Smart Folder'}"/>
+                </Grid>
+                <StackPanel IsVisible="{Binding #TglSmartFolders.IsChecked}">
+                  <TextBlock x:Name="NoSmartFolders" Text="{local:Tr 'Save a search from Ctrl+K filters'}" Foreground="{DynamicResource MutedBrush}" FontSize="12.5" Margin="10,4,6,4" TextWrapping="Wrap"/>
+                  <ItemsControl ItemsSource="{Binding SmartFolders}" ItemTemplate="{StaticResource SideTemplate}"/>
+                </StackPanel>
+              </StackPanel>
+
+              <StackPanel x:Name="SecWorkspaces">
+                <Grid ColumnDefinitions="*,Auto">
+                  <ToggleButton x:Name="TglWorkspaces" Classes="section" Tag="{Binding WorkspaceItems.Count}" ToolTip.Tip="{local:Tr 'Click to show or hide'}" Content="{local:Tr 'Workspaces'}"/>
+                  <Button Grid.Column="1" Classes="icon small" Content="&#xE710;" FontSize="11" VerticalAlignment="Center" Margin="0,2,2,0"
+                          Click="AddWorkspace_Click" ToolTip.Tip="{local:Tr 'Save workspace…'}"/>
+                </Grid>
+                <StackPanel IsVisible="{Binding #TglWorkspaces.IsChecked}">
+                  <TextBlock x:Name="NoWorkspaces" Text="{local:Tr 'Save open tabs via Ctrl+Shift+P'}" Foreground="{DynamicResource MutedBrush}" FontSize="12.5" Margin="10,4,6,4" TextWrapping="Wrap"/>
+                  <ItemsControl ItemsSource="{Binding WorkspaceItems}" ItemTemplate="{StaticResource SideTemplate}"/>
                 </StackPanel>
               </StackPanel>
 
@@ -198,7 +224,7 @@
         <GridSplitter x:Name="Splitter" Grid.Column="1" Width="3" Background="{DynamicResource SplitterBg}" ResizeDirection="Columns" Focusable="False"/>
 
         <!-- ===================== MAIN ===================== -->
-        <Grid x:Name="MainArea" Grid.Column="2" Background="{DynamicResource ContentBg}" RowDefinitions="40,48,Auto,*,Auto,Auto">
+        <Grid x:Name="MainArea" Grid.Column="2" Background="{DynamicResource ContentBg}" RowDefinitions="40,48,Auto,*,Auto,Auto,Auto">
 
           <!-- Tab bar / title bar -->
           <Grid x:Name="TitleBar" ColumnDefinitions="Auto,*,Auto" Background="Transparent">
@@ -262,14 +288,24 @@
               <TextBox x:Name="AddressBox" Classes="field" IsVisible="False" Cursor="IBeam"/>
             </Grid>
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+              <Border x:Name="GitBranchBadge" IsVisible="False" CornerRadius="6" Padding="8,3" Margin="0,0,6,0"
+                      VerticalAlignment="Center" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <TextBlock Text="&#xE943;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="GitBranchText" FontSize="11.5" FontWeight="SemiBold" FontFamily="{StaticResource MonoFont}"
+                             Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                  <Ellipse x:Name="GitBranchDirtyDot" Width="6" Height="6" Fill="#F59E0B" VerticalAlignment="Center" IsVisible="False"/>
+                </StackPanel>
+              </Border>
               <Button Classes="icon" Content="&#xE72C;" Click="Refresh_Click" ToolTip.Tip="{local:Tr 'Refresh (F5)'}"/>
               <Button x:Name="TerminalBtn" Classes="icon" Content="&#xE756;" Click="Terminal_Click" ToolTip.Tip="{local:Tr 'Open in Terminal'}" Margin="2,0,0,0"/>
               <ToggleButton x:Name="InfoBtn" Classes="icon" Content="&#xE946;" FontSize="14" Click="InfoBtn_Click" ToolTip.Tip="{local:Tr 'Information panel (F11)'}" Margin="2,0,0,0"/>
             </StackPanel>
           </Grid>
 
-          <!-- Command bar -->
-          <Border Grid.Row="2" Margin="12,0,12,6" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,6" ClipToBounds="True">
+          <!-- Command bar + active filter chips -->
+          <StackPanel Grid.Row="2" Margin="12,0,12,6">
+          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,6" ClipToBounds="True">
             <Grid ColumnDefinitions="Auto,*">
             <StackPanel Orientation="Horizontal">
               <Button x:Name="CmdNew" Classes="cmd" Click="CmdNew_Click" ToolTip.Tip="{local:Tr 'Create a new folder or file'}">
@@ -314,6 +350,8 @@
             </StackPanel>
             </Grid>
           </Border>
+          <WrapPanel x:Name="FilterChipsBar" IsVisible="False" Orientation="Horizontal" Margin="0,6,0,0"/>
+          </StackPanel>
 
           <!-- Content -->
           <Grid x:Name="ContentHost" Grid.Row="3" Background="Transparent" DragDrop.AllowDrop="True" ColumnDefinitions="*,Auto,Auto">
@@ -333,6 +371,9 @@
                           <DataTemplate><Ellipse Width="10" Height="10" Fill="{Binding}" Margin="-2,0,0,0" Stroke="{DynamicResource ContentBg}" StrokeThickness="1.5"/></DataTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
+                      <Ellipse Width="8" Height="8" Fill="{Binding GitStatusBrush}" IsVisible="{Binding HasGitStatus}"
+                               ToolTip.Tip="{Binding GitStatusTip}" Stroke="{DynamicResource ContentBg}" StrokeThickness="1.5"
+                               HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6,4,0,0"/>
                       <Button Grid.Row="0" Classes="tileplay" Content="&#xE768;" IsVisible="{Binding ShowPlayButton}" Click="TilePlay_Click" Tag="{Binding}"
                               HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,6,0" ToolTip.Tip="{local:Tr 'Play'}"/>
                       <local:AudioWave Grid.Row="0" Width="34" Height="34" IsVisible="{Binding IsPlaying}" PadBrush="{DynamicResource AccentBrush}" BarBrush="#FFFFFF"
@@ -380,6 +421,8 @@
                           <ItemsControl Grid.Column="2" ItemsSource="{Binding TagBrushes}" ItemTemplate="{StaticResource TagDot}" Margin="6,0,6,0" VerticalAlignment="Center" IsHitTestVisible="False">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                           </ItemsControl>
+                          <Ellipse Grid.Column="2" Width="7" Height="7" Fill="{Binding GitStatusBrush}" IsVisible="{Binding HasGitStatus}"
+                                   ToolTip.Tip="{Binding GitStatusTip}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,6,0"/>
                         </Grid>
                         <TextBlock Width="{Binding DateWidth, Source={x:Static local:DetailsColumns.Instance}}" Padding="10,0" FontSize="{DynamicResource RowFont}" Text="{Binding ModifiedText}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                    IsVisible="{Binding ShowDate, Source={x:Static local:DetailsColumns.Instance}}"/>
@@ -472,8 +515,15 @@
                          TextAlignment="Center" TextWrapping="Wrap" MaxWidth="420"/>
             </StackPanel>
 
-            <TextBlock x:Name="LoadingText" Text="{local:Tr 'Loading…'}" Foreground="{DynamicResource MutedBrush}" FontSize="14"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False" IsHitTestVisible="False"/>
+            <StackPanel x:Name="LoadingPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" IsVisible="False">
+              <TextBlock x:Name="LoadingText" Text="{local:Tr 'Loading…'}" Foreground="{DynamicResource TextBrush}" FontSize="14"
+                         HorizontalAlignment="Center"/>
+              <TextBlock x:Name="LoadingHint" Text="{local:Tr 'Large cloud folders (like Google Photos › all) can take a long time to list.'}"
+                         Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" MaxWidth="380"
+                         TextAlignment="Center" HorizontalAlignment="Center" IsVisible="False"/>
+              <Button x:Name="LoadingCancelBtn" Classes="dlg" Content="{local:Tr 'Cancel'}" Click="LoadingCancel_Click"
+                      HorizontalAlignment="Center" MinWidth="110" Margin="0,2,0,0"/>
+            </StackPanel>
 
             <!-- Shown while something can be dropped into the current folder -->
             <Border x:Name="DropOverlay" Margin="6,2,6,2" CornerRadius="12" BorderThickness="2" IsHitTestVisible="False"
@@ -581,11 +631,52 @@
             </Grid>
           </Border>
 
+          <!-- Dockable Mini-Terminal (Ctrl+`) -->
+          <Border x:Name="MiniTerminalPanel" Grid.Row="4" Height="216" IsVisible="False" Margin="12,4,12,0"
+                  CornerRadius="10" BorderThickness="1" ClipToBounds="True"
+                  Background="{DynamicResource SidebarBg}" BorderBrush="{DynamicResource LineBrush}">
+            <Grid RowDefinitions="Auto,*,Auto">
+              <Border Padding="10,5" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Background="{DynamicResource PanelBg}">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                    <ToggleButton x:Name="TermFollowBtn" Classes="icon" Width="26" Height="26" IsChecked="True" Click="TermFollow_Click"
+                                  ToolTip.Tip="{local:Tr 'Follow open folder'}" Content="&#xE71B;" FontSize="12"/>
+                    <Button x:Name="TermStopBtn" Classes="icon" Width="26" Height="26" IsVisible="False" Click="TermStop_Click"
+                            Foreground="#F38BA8" ToolTip.Tip="{local:Tr 'Stop command (Ctrl+C)'}" Content="&#xE711;" FontSize="11"/>
+                    <Button Classes="icon" Width="26" Height="26" Click="TermClear_Click" ToolTip.Tip="{local:Tr 'Clear (Ctrl+L)'}" Content="&#xE894;" FontSize="12"/>
+                    <Button Classes="icon" Width="26" Height="26" Click="TermExternal_Click" ToolTip.Tip="{local:Tr 'Open in external terminal'}" Content="&#xE7AC;" FontSize="12"/>
+                    <Button Classes="icon" Width="26" Height="26" Click="TermClose_Click" ToolTip.Tip="{local:Tr 'Close (Ctrl+`)'}" Content="&#xE711;" FontSize="10.5"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE756;" FontFamily="{StaticResource IconFont}" FontSize="12.5" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{local:Tr 'Mini-Terminal'}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="TermCwdText" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource MutedBrush}"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <TextBox x:Name="TermOutput" Grid.Row="1" Classes="term" IsReadOnly="True"
+                       FontFamily="{StaticResource MonoFont}" FontSize="12"
+                       Padding="10,6" AcceptsReturn="True" TextWrapping="Wrap"
+                       ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+              <Border Grid.Row="2" Padding="10,4" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Background="{DynamicResource InputBg}">
+                <Grid ColumnDefinitions="Auto,*">
+                  <TextBlock x:Name="TermPrompt" Text="~ $" FontFamily="{StaticResource MonoFont}" FontSize="12" FontWeight="SemiBold"
+                             Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                  <TextBox x:Name="TermInput" Grid.Column="1" Classes="term"
+                           FontFamily="{StaticResource MonoFont}" FontSize="12" MinHeight="24" Height="24" Padding="0"
+                           PlaceholderText="{local:Tr 'Type command (Tab completes · ↑↓ history · Ctrl+` hides)'}"
+                           VerticalContentAlignment="Center"/>
+                </Grid>
+              </Border>
+            </Grid>
+          </Border>
+
           <!-- Separator above the bottom bar -->
-          <Border Grid.Row="4" Height="1" Margin="12,4,12,0" Background="{DynamicResource LineBrush}"/>
+          <Border Grid.Row="5" Height="1" Margin="12,4,12,0" Background="{DynamicResource LineBrush}"/>
 
           <!-- Bottom bar -->
-          <Grid x:Name="BottomBar" Grid.Row="5" Margin="12,6,12,10" ColumnDefinitions="Auto,*,Auto">
+          <Grid x:Name="BottomBar" Grid.Row="6" Margin="12,6,12,10" ColumnDefinitions="Auto,*,Auto">
             <Border x:Name="LeftPill" Classes="pill" Grid.Column="0" HorizontalAlignment="Left">
               <StackPanel Orientation="Horizontal">
                 <Button Classes="icon" Content="&#xE909;" FontSize="14" Click="FindEverywhere_Click" ToolTip.Tip="{local:Tr 'Search everywhere (Ctrl+K)'}"/>
@@ -599,6 +690,7 @@
                   </TextBox.InnerRightContent>
                 </TextBox>
                 <ToggleButton x:Name="HiddenToggle" Classes="icon" Content="&#xE7B3;" FontSize="14" Click="HiddenToggle_Click" ToolTip.Tip="{local:Tr 'Show hidden items (Ctrl+H)'}"/>
+                <Button Classes="icon" Content="&#xE756;" FontSize="13.5" Click="MiniTerminalBtn_Click" ToolTip.Tip="{local:Tr 'Mini-Terminal (Ctrl+`)'}"/>
               </StackPanel>
             </Border>
 
@@ -610,7 +702,9 @@
                   <local:MiniSlider x:Name="ZoomSlider" Width="86" Margin="4,0,2,0" Minimum="0.6" Maximum="2" Value="1" VerticalAlignment="Center"
                                     ToolTip.Tip="{local:Tr 'Tile size (Ctrl + mouse wheel)'}"/>
                 </StackPanel>
-                <TextBlock x:Name="SelText" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="10,0,6,0" IsVisible="False"/>
+                <TextBlock x:Name="SelText" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="10,0,2,0" IsVisible="False"/>
+                <Button x:Name="SelCancelBtn" Classes="icon" Content="&#xE711;" FontSize="11" Width="22" Height="22" Margin="0,0,4,0"
+                        VerticalAlignment="Center" IsVisible="False" Click="SelCancel_Click" ToolTip.Tip="{local:Tr 'Cancel'}"/>
                 <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="10,0,6,0" ToolTip.Tip="{local:Tr 'Folders'}"/>
                 <TextBlock x:Name="FolderCount" Text="0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
                 <TextBlock Text="&#xE7C3;" FontFamily="{StaticResource IconFont}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="12,0,6,0" ToolTip.Tip="{local:Tr 'Files'}"/>
@@ -668,6 +762,15 @@
                          Foreground="{DynamicResource TextBrush}" SelectionBrush="{DynamicResource AccentBrush}" FontFamily="{StaticResource MonoFont}" FontSize="12.5"
                          ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" AcceptsReturn="True" TextWrapping="NoWrap"/>
 
+                <ScrollViewer x:Name="PvCodeScroll" IsVisible="False" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Padding="0,12">
+                  <Grid ColumnDefinitions="Auto,*">
+                    <TextBlock x:Name="PvCodeLines" FontFamily="{StaticResource MonoFont}" FontSize="12.5" LineHeight="19"
+                               Foreground="{DynamicResource FaintBrush}" TextAlignment="Right" Margin="14,0,14,0" IsHitTestVisible="False"/>
+                    <SelectableTextBlock x:Name="PvCodeText" Grid.Column="1" FontFamily="{StaticResource MonoFont}" FontSize="12.5" LineHeight="19"
+                                         Margin="0,0,18,0" TextWrapping="NoWrap"/>
+                  </Grid>
+                </ScrollViewer>
+
                 <Grid x:Name="PvMediaHost" IsVisible="False">
                   <Image x:Name="PvPoster" Stretch="Uniform" Margin="8" IsVisible="False"/>
                   <Image x:Name="PvVideo" Stretch="Uniform" Margin="8" IsVisible="False" RenderOptions.BitmapInterpolationMode="MediumQuality"/>
@@ -718,12 +821,72 @@
                     <Slider x:Name="PvSeek" Width="320" VerticalAlignment="Center" Margin="8,0" Minimum="0" Maximum="1" IsSnapToTickEnabled="False"/>
                     <TextBlock x:Name="PvTime" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontFamily="{StaticResource MonoFont}" FontSize="12"/>
                   </StackPanel>
+                  <StackPanel x:Name="PvPdfBar" DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6" IsVisible="False" Margin="0,0,16,0">
+                    <Button x:Name="PvPdfPrev" Classes="icon" Content="&#xE72B;" Click="PvPdfPrev_Click" ToolTip.Tip="{local:Tr 'Previous page'}"/>
+                    <TextBox x:Name="PvPdfPageBox" Classes="field input" Width="54" Height="28" FontSize="12.5" TextAlignment="Center"
+                             VerticalAlignment="Center" KeyDown="PvPdfPageBox_KeyDown"/>
+                    <TextBlock x:Name="PvPdfPageTotal" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12.5" Margin="2,0"/>
+                    <Button x:Name="PvPdfNext" Classes="icon" Content="&#xE72A;" Click="PvPdfNext_Click" ToolTip.Tip="{local:Tr 'Next page'}"/>
+                  </StackPanel>
+                  <StackPanel x:Name="PvImgBar" DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6" IsVisible="False" Margin="0,0,16,0">
+                    <Button x:Name="PvRotLeftBtn" Classes="dlg" Content="↺ 90°" Click="PvRotateLeft_Click" MinWidth="0" Padding="10,5" ToolTip.Tip="{local:Tr 'Rotate left 90°'}"/>
+                    <Button x:Name="PvRotRightBtn" Classes="dlg" Content="↻ 90°" Click="PvRotateRight_Click" MinWidth="0" Padding="10,5" ToolTip.Tip="{local:Tr 'Rotate right 90°'}"/>
+                    <Button x:Name="PvCropBtn" Classes="dlg" Content="{local:Tr 'Crop…'}" Click="PvCrop_Click" MinWidth="0" Padding="10,5"/>
+                    <Button x:Name="PvStripExifBtn" Classes="dlg" Content="{local:Tr 'Strip EXIF'}" Click="PvStripExif_Click" MinWidth="0" Padding="10,5"/>
+                  </StackPanel>
                   <TextBlock x:Name="PvHint" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12"
                              Text="{local:Tr 'Space or Esc to close  ·  arrow keys for next / previous'}"/>
                   <TextBlock x:Name="PvNote" VerticalAlignment="Center" Foreground="{DynamicResource SectionBrush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
               </Border>
             </Grid>
+          </Border>
+        </Grid>
+
+        <!-- ===================== COMMAND PALETTE (Ctrl+Shift+P) ===================== -->
+        <Grid x:Name="PaletteOverlay" Grid.ColumnSpan="3" IsVisible="False" Background="#99000000">
+          <Border x:Name="PaletteCard" Width="640" Margin="0,78,0,60" VerticalAlignment="Top" CornerRadius="16" BorderThickness="1"
+                  Background="{DynamicResource ContentBg}" BorderBrush="{DynamicResource LineBrush}" BoxShadow="0 8 40 0 #8C000000">
+            <StackPanel>
+              <Grid Margin="20,14,20,12" ColumnDefinitions="Auto,*,Auto">
+                <TextBlock Text="&#xE765;" FontFamily="{StaticResource IconFont}" FontSize="17" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                <TextBox x:Name="PaletteBox" Grid.Column="1" Classes="find" FontSize="17" BorderThickness="0" Background="Transparent"
+                         Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource AccentBrush}" SelectionBrush="{DynamicResource AccentBrush}"
+                         PlaceholderText="Type a command, folder, theme or icon pack…" VerticalContentAlignment="Center" Padding="2,4"/>
+                <TextBlock x:Name="PaletteCount" Grid.Column="2" Foreground="{DynamicResource MutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0"/>
+              </Grid>
+              <Border Height="1" Background="{DynamicResource LineBrush}"/>
+              <Grid>
+                <ListBox x:Name="PaletteResults" Classes="flat results" MaxHeight="420" Padding="8,6" Focusable="False" SelectionMode="Single"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="local:PaletteItem">
+                      <Grid ColumnDefinitions="26,*,Auto,Auto" Margin="2,0">
+                        <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="14" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1" Margin="4,0,10,0">
+                          <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                     IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Text="{Binding Group}" FontSize="11" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding IsActive}" VerticalAlignment="Center"/>
+                          <Border CornerRadius="5" Padding="6,2" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                                  IsVisible="{Binding Shortcut, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                            <TextBlock Text="{Binding Shortcut}" FontSize="11" FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource MutedBrush}"/>
+                          </Border>
+                        </StackPanel>
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock x:Name="PaletteEmpty" Text="{local:Tr 'No matching commands'}" Foreground="{DynamicResource MutedBrush}"
+                           Margin="24,28" HorizontalAlignment="Center" IsVisible="False"/>
+              </Grid>
+              <Border Height="1" Background="{DynamicResource LineBrush}"/>
+              <TextBlock Margin="18,8" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                         Text="{local:Tr '↑↓ choose  ·  Enter run  ·  Esc close'}"/>
+            </StackPanel>
           </Border>
         </Grid>
 
@@ -766,6 +929,12 @@
                     <TextBlock Classes="fchev" Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="10" VerticalAlignment="Center" RenderTransformOrigin="50%,50%"/>
                   </StackPanel>
                 </ToggleButton>
+                <Button Classes="filterpill" Click="FindOcr_Click">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE7C3;" FontFamily="{StaticResource IconFont}" FontSize="12" VerticalAlignment="Center"/>
+                    <TextBlock Text="{local:Tr 'PDF / OCR text'}" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
               </StackPanel>
 
               <Border x:Name="FindFilterPanel" IsVisible="{Binding #FindFilterToggle.IsChecked}" Margin="18,0,18,12"
@@ -792,6 +961,7 @@
                   </Grid>
                   <DockPanel Margin="0,2,0,0">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                      <Button Classes="dlg" Content="{local:Tr 'Save as Smart Folder'}" Click="SaveSmartFolder_Click" Padding="12,6"/>
                       <Button Classes="dlg" Content="{local:Tr 'Clear filters'}" Click="ClearFindFilters_Click" Padding="12,6"/>
                       <Button Classes="dlg primary" Content="{local:Tr 'Apply filters'}" Click="ApplyFindFilters_Click" Padding="14,6"/>
                     </StackPanel>

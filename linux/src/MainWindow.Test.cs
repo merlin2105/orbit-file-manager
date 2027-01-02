@@ -485,6 +485,137 @@ public partial class MainWindow
                             CloseFind();
                             break;
                         }
+                    case "smartdialogtest":
+                        {
+                            CreateSmartFolderDialog();
+                            await Task.Delay(400);
+                            var swin = OwnedOrOpenWindows().LastOrDefault();
+                            if (swin != null) { Snapshot(swin, "smart_folder_dialog"); swin.Close(); }
+                            break;
+                        }
+                    case "cloudcanceltest":
+                        {
+                            void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
+                            var media = Path.Combine(Xdg.Data, "Orbit", "mounts", "remote-orbit-gphotos", "media");
+                            var allDir = Path.Combine(media, "all");
+                            Directory.CreateDirectory(allDir);
+                            Directory.CreateDirectory(Path.Combine(media, "by-day"));
+                            for (int i = 0; i < 40; i++) File.WriteAllBytes(Path.Combine(allDir, $"IMG_{i:0000}.jpg"), Array.Empty<byte>());
+                            SetInfoPanel(true);
+                            Navigate(media);
+                            await Task.Delay(450);
+                            var allItem = items.FirstOrDefault(x => x.Name == "all");
+                            if (allItem != null) { ActiveList.SelectedItem = allItem; }
+                            await Task.Delay(350);
+                            Check(SelText.Text == Loc.T("1 selected") && !SelCancelBtn.IsVisible,
+                                $"cloud folder sel='{SelText.Text}' cancelVis={SelCancelBtn.IsVisible}");
+                            Check(InfoHint.IsVisible && InfoHint.Text == Loc.T("Folder size skipped on cloud mounts."),
+                                $"info hint='{InfoHint.Text}' vis={InfoHint.IsVisible}");
+                            Snapshot(this, "cloud_mount_selected");
+
+                            // Simulate in-progress large cloud folder load & cancel button
+                            loading = true;
+                            LoadingText.Text = string.Format(Loc.T("Loading… ({0} items)"), 1340.ToString("N0"));
+                            LoadingHint.IsVisible = true;
+                            LoadingPanel.IsVisible = true;
+                            await Task.Delay(200);
+                            Snapshot(this, "cloud_loading_cancel");
+                            LoadingCancel_Click(null, null);
+                            await Task.Delay(200);
+                            Check(!loading && !LoadingPanel.IsVisible && !LoadingHint.IsVisible && EmptyText.Text == Loc.T("Loading cancelled"),
+                                $"after cancel loading={loading} panelVis={LoadingPanel.IsVisible} empty='{EmptyText.Text}'");
+                            SetInfoPanel(false);
+                            break;
+                        }
+                    case "connectdialogtest":
+                        {
+                            void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
+                            var dlg = new ConnectDialog(this);
+                            dlg.Show(this);
+                            await Task.Delay(250);
+                            var protoRadios = dlg.GetVisualDescendants().OfType<RadioButton>().Where(r => r.GroupName == "proto").ToList();
+                            Check(protoRadios.Count == 4 && protoRadios.Any(r => (r.Content as string) == "rclone"),
+                                $"proto tabs count={protoRadios.Count} labels='{string.Join("|", protoRadios.Select(r => r.Content))}'");
+                            var rbRclone = protoRadios.FirstOrDefault(r => (r.Content as string) == "rclone");
+                            rbRclone.IsChecked = true;
+                            await Task.Delay(700);
+                            var cfgBox = dlg.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.IsEffectivelyVisible);
+                            var cfgItems = cfgBox?.Items.Cast<object>().Select(x => x.ToString()).ToList() ?? new List<string>();
+                            Check(cfgItems.Any(s => s.StartsWith("orbit-gdrive")) && cfgItems.Any(s => s.StartsWith("orbit-dropbox")),
+                                $"configured remotes={cfgItems.Count}: {string.Join(", ", cfgItems)}");
+                            var delBtn = dlg.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => (b.Content as string)?.Contains("löschen") == true || (b.Content as string)?.Contains("Delete service") == true);
+                            Check(delBtn != null && delBtn.IsEnabled, $"delete button present={delBtn != null} enabled={delBtn?.IsEnabled}");
+                            Snapshot(dlg, "connect_rclone_installed");
+
+                            // Switch to Add service mode
+                            var rbAdd = dlg.GetVisualDescendants().OfType<RadioButton>().FirstOrDefault(r => r.GroupName == "rcloneMode" && r != dlg.GetVisualDescendants().OfType<RadioButton>().First(x => x.GroupName == "rcloneMode"));
+                            rbAdd.IsChecked = true;
+                            await Task.Delay(350);
+                            var provBox = dlg.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.IsEffectivelyVisible);
+                            var provItems = provBox.Items.Cast<object>().ToList();
+                            void PickProvider(string match)
+                            {
+                                var hit = provItems.FirstOrDefault(i => i.ToString().Contains(match, StringComparison.OrdinalIgnoreCase));
+                                if (hit != null) provBox.SelectedItem = hit;
+                            }
+                            PickProvider("pCloud");
+                            await Task.Delay(250);
+                            var pcloudTexts = string.Join(" | ", dlg.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text));
+                            Check(pcloudTexts.Contains("rclone config create orbit-pcloud pcloud") && pcloudTexts.Contains("AppImage"),
+                                $"pCloud guide present (hasCmd={pcloudTexts.Contains("orbit-pcloud pcloud")}, hasAppImage={pcloudTexts.Contains("AppImage")})");
+                            Snapshot(dlg, "connect_rclone_add_pcloud");
+
+                            PickProvider("Google Drive");
+                            await Task.Delay(250);
+                            var gdriveTexts = string.Join(" | ", dlg.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).Select(t => t.Text));
+                            Check(gdriveTexts.Contains("orbit-gdrive-3") || gdriveTexts.Contains("Client-ID") || gdriveTexts.Contains("Client ID"),
+                                $"Google Drive guide present (suggestFree={gdriveTexts.Contains("orbit-gdrive-3")})");
+                            Snapshot(dlg, "connect_rclone_add_gdrive");
+
+                            PickProvider("Proton Drive");
+                            await Task.Delay(250);
+                            var protonBtns = dlg.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content?.ToString() ?? "").ToList();
+                            Check(protonBtns.Any(b => b.Contains("terminal", StringComparison.OrdinalIgnoreCase) || b.Contains("Terminal")),
+                                $"Proton interactive mode buttons='{string.Join("|", protonBtns)}'");
+                            Snapshot(dlg, "connect_rclone_add_proton");
+
+                            var showAll = dlg.GetVisualDescendants().OfType<CheckBox>().FirstOrDefault(c => c.IsEffectivelyVisible && (c.Content?.ToString()?.Contains("Backends") == true || c.Content?.ToString()?.Contains("backends") == true));
+                            if (showAll != null)
+                            {
+                                showAll.IsChecked = true;
+                                await Task.Delay(250);
+                                var allCount = provBox.Items.Cast<object>().Count();
+                                Check(allCount > 35, $"all rclone backends loaded count={allCount}");
+                            }
+                            dlg.Close();
+
+                            // Edit existing dropbox entry -> lands on rclone configured mode with orbit-dropbox selected
+                            var editDlg = new ConnectDialog(this, new ServerEntry { Protocol = "dropbox", Host = "orbit-dropbox" });
+                            editDlg.Show(this);
+                            await Task.Delay(650);
+                            var editCb = editDlg.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.IsEffectivelyVisible);
+                            Check((editCb?.SelectedItem?.ToString() ?? "").StartsWith("orbit-dropbox"),
+                                $"edit dropbox preselected='{editCb?.SelectedItem}'");
+                            editDlg.Close();
+
+                            // Verify actual delete helper removes only the chosen isolated test remote and live callback updates sidebar
+                            S.Servers.Add(new ServerEntry { Protocol = "rclone", RemoteType = "drive", Host = "orbit-gdrive-2", Name = "Drive Test" });
+                            RebuildNetwork();
+                            var liveDlg = new ConnectDialog(this);
+                            bool liveRemoved = false;
+                            liveDlg.OnRemoteDeleted = name =>
+                            {
+                                S.Servers.RemoveAll(x => x.IsCloud && string.Equals(x.Host, name, StringComparison.OrdinalIgnoreCase));
+                                RebuildNetwork();
+                                liveRemoved = !Network.Any(n => n.Name == "Drive Test");
+                            };
+                            var delErr = await CloudMount.DeleteRemoteAsync(CloudMount.FindRclone(), "orbit-gdrive-2");
+                            if (delErr == null) liveDlg.OnRemoteDeleted?.Invoke("orbit-gdrive-2");
+                            var afterRemotes = await CloudMount.ListRemotesAsync(CloudMount.FindRclone());
+                            Check(delErr == null && liveRemoved && afterRemotes.Length == 2 && !afterRemotes.Any(r => r.Name == "orbit-gdrive-2"),
+                                $"delete remote err='{delErr}' liveRemoved={liveRemoved} remaining={afterRemotes.Length}");
+                            break;
+                        }
                     case "videopreviewtest":
                         {
                             void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
@@ -612,6 +743,169 @@ public partial class MainWindow
                             await Task.Delay(300);
                             Snapshot(this, "groups_columns_expanded");
                             SetView("grid");
+                            break;
+                        }
+                    case "sprinttest":
+                        {
+                            void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
+                            var baseDir = arg;
+
+                            // 1) Git status + Smart Folders sidebar
+                            var repoDir = Path.Combine(baseDir, "repo");
+                            SetShowGitStatus(true);
+                            SetView("details");
+                            Navigate(repoDir);
+                            await Task.Delay(1200);
+                            Check(SmartFolders.Count >= 3, $"SmartFolders count={SmartFolders.Count}");
+                            Check(GitBranchBadge.IsVisible && GitBranchText.Text.Length > 0, $"GitBranchBadge='{GitBranchText.Text}'");
+                            var subItem = items.FirstOrDefault(x => x.Name == "sub");
+                            var draftItem = items.FirstOrDefault(x => x.Name == "draft.py");
+                            Check(subItem?.HasGitStatus == true && draftItem?.HasGitStatus == true,
+                                $"Git dots sub={subItem?.GitStatusTip} draft={draftItem?.GitStatusTip}");
+                            Snapshot(this, "sprint_git");
+                            SetShowGitStatus(false);
+                            await Task.Delay(150);
+                            Check(!GitBranchBadge.IsVisible && draftItem?.HasGitStatus == false, "SetShowGitStatus(false) hides badges");
+                            SetShowGitStatus(true);
+                            await Task.Delay(600);
+
+                            // 2) Command Palette
+                            OpenPalette();
+                            PaletteBox.Text = "git";
+                            await Task.Delay(250);
+                            Check(PaletteOverlay.IsVisible && PaletteResults.ItemCount > 0, $"Palette filtered count={PaletteResults.ItemCount}");
+                            Snapshot(this, "sprint_palette");
+                            ClosePalette();
+
+                            // 3) Interactive Activity window
+                            ShowFileOperations(null, null);
+                            var aRun = BeginFileActivity(Loc.T("Copying…"), "/tmp/big.iso\n→ ~/Downloads")
+                                .SetTarget(Home).SetCancel(() => { }).SetPause(_ => { });
+                            aRun.Report(42, "38 MB/s");
+                            aRun.SetPausedState(true);
+                            var aDone = BeginFileActivity(Loc.T("Moving…"), "report.pdf\n→ ~/Documents").SetTarget(Home);
+                            aDone.Finish(Loc.T("Completed"));
+                            var aErr = BeginFileActivity(Loc.T("Uploading…"), "backup.tar.gz\n→ server");
+                            aErr.Finish(Loc.T("Failed"), "Permission denied\nCheck remote folder rights", isError: true);
+                            await Task.Delay(350);
+                            Snapshot(fileOperationsWindow, "sprint_activity");
+                            aRun.Dispose();
+                            fileOperationsWindow?.Close();
+
+                            // 4) Duplicate Finder
+                            var dupDir = Path.Combine(baseDir, "dups");
+                            var dw = new DuplicateWindow(this, dupDir);
+                            dw.Show();
+                            await Task.Delay(900);
+                            Snapshot(dw, "sprint_duplicates");
+                            dw.Close();
+
+                            // 5) Properties SHA-256 auto-verify
+                            var shaFile = Path.Combine(baseDir, "dups", "sample.bin");
+                            if (File.Exists(shaFile))
+                            {
+                                var pw = new PropertiesWindow(this, new List<FileItem> { FileItem.From(new FileInfo(shaFile)) });
+                                pw.Show(this);
+                                await Task.Delay(700);
+                                Snapshot(pw, "sprint_props_sha256");
+                                pw.Close();
+                            }
+
+                            // 6) Folder Sync dialog
+                            var syncL = Path.Combine(baseDir, "syncL");
+                            var syncR = Path.Combine(baseDir, "syncR");
+                            var (_, _, syncActions) = CompareFoldersDetailed(syncL, syncR, System.Threading.CancellationToken.None);
+                            Check(syncActions.Count >= 3, $"Folder sync actions={syncActions.Count}");
+                            if (syncActions.Count > 0)
+                            {
+                                ShowSyncDialog(syncL, syncR, syncActions);
+                                await Task.Delay(350);
+                                var syncWin = OwnedOrOpenWindows().LastOrDefault();
+                                if (syncWin != null) { Snapshot(syncWin, "sprint_sync"); syncWin.Close(); }
+                            }
+
+                            // 7) Richer previews: code syntax highlighting, image actions, multi-page PDF
+                            if (draftItem != null)
+                            {
+                                previewOpen = true; PreviewOverlay.IsVisible = true;
+                                ShowPreview(draftItem);
+                                await Task.Delay(450);
+                                Check(PvCodeScroll.IsVisible, "code syntax highlighting shown");
+                                Snapshot(this, "sprint_preview_code");
+                                ClosePreview();
+                            }
+                            var imgPath = Path.Combine(baseDir, "media", "photo.png");
+                            if (File.Exists(imgPath))
+                            {
+                                previewOpen = true; PreviewOverlay.IsVisible = true;
+                                ShowPreview(FileItem.From(new FileInfo(imgPath)));
+                                await Task.Delay(450);
+                                Check(PvImgBar.IsVisible, "image action bar visible");
+                                Snapshot(this, "sprint_preview_img");
+                                ClosePreview();
+                            }
+                            var pdfPath = Path.Combine(baseDir, "media", "multi.pdf");
+                            if (File.Exists(pdfPath))
+                            {
+                                previewOpen = true; PreviewOverlay.IsVisible = true;
+                                ShowPreview(FileItem.From(new FileInfo(pdfPath)));
+                                await Task.Delay(700);
+                                Check(PvPdfBar.IsVisible && pdfTotalPages == 3, $"PDF pages={pdfTotalPages}");
+                                await ShowPdfPage(2);
+                                await Task.Delay(400);
+                                Snapshot(this, "sprint_preview_pdf");
+                                ClosePreview();
+                            }
+                            break;
+                        }
+                    case "power3test":
+                        {
+                            void Check(bool ok, string what) => Log((ok ? "  PASS " : "  FAIL ") + what);
+                            var baseDir = arg;
+                            var proj = Path.Combine(baseDir, "proj");
+                            var sub = Path.Combine(proj, "sub");
+                            var music = Path.Combine(baseDir, "music");
+                            var docs = Path.Combine(baseDir, "docs");
+
+                            // 1) Workspaces (tab sessions)
+                            S.Workspaces.Clear();
+                            S.Workspaces.Add(new WorkspaceEntry { Id = "cad", Name = "CAD", Tabs = new() { proj, docs }, ActiveIndex = 0 });
+                            S.Workspaces.Add(new WorkspaceEntry { Id = "mus", Name = "Musik", Tabs = new() { music }, ActiveIndex = 0 });
+                            RebuildWorkspaces();
+                            Check(WorkspaceItems.Count == 2, $"WorkspaceItems={WorkspaceItems.Count}");
+                            OpenWorkspace(S.Workspaces[0]);
+                            await Task.Delay(700);
+                            Check(Tabs.Count == 2 && Same(current?.Path, proj), $"CAD workspace opened tabs={Tabs.Count} cur='{current?.Path}'");
+
+                            // 2) Dockable Mini-Terminal
+                            ToggleMiniTerminal();
+                            await Task.Delay(250);
+                            Check(MiniTerminalPanel.IsVisible && Same(termCwd, proj), $"MiniTerminal open & followed cwd='{termCwd}'");
+                            RunTermCommand("ls -1");
+                            await Task.Delay(600);
+                            Check((TermOutput.Text ?? "").Contains("sub"), "MiniTerminal ls output shown");
+                            RunTermCommand("cd sub");
+                            await Task.Delay(600);
+                            Check(Same(termCwd, sub) && Same(current?.Path, sub), $"MiniTerminal cd synced cwd='{termCwd}' orbit='{current?.Path}'");
+                            RunTermCommand("pwd");
+                            await Task.Delay(400);
+                            SetFilter("documents", "week");
+                            await Task.Delay(250);
+                            Check(FilterChipsBar.IsVisible && FilterChipsBar.Children.Count >= 2, $"FilterChipsBar visible count={FilterChipsBar.Children.Count}");
+                            Snapshot(this, "power_workspaces_terminal");
+                            ClearSearch(false);
+
+                            // 3) Offline Text / OCR Search
+                            OcrIndex.Clear();
+                            int indexed = OcrIndex.ScanFolders(new[] { docs }, System.Threading.CancellationToken.None, null);
+                            var ocrHits = OcrIndex.Search("Orbit 2027");
+                            Check(indexed >= 1 && ocrHits.Count == 1, $"OCR indexed={indexed} hits={ocrHits.Count} kind={ocrHits.FirstOrDefault()?.Kind}");
+                            var ow = new OcrSearchWindow(this, docs, "Orbit 2027");
+                            ow.Show();
+                            await Task.Delay(450);
+                            Snapshot(ow, "power_ocr");
+                            ow.Close();
+                            ToggleMiniTerminal();
                             break;
                         }
                     case "shot": Snapshot(this, arg); break;

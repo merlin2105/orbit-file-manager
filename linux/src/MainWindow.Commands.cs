@@ -91,6 +91,85 @@ public partial class MainWindow
         CmdFilterText.Text = parts.Count == 0 ? Loc.T("Filter") : string.Join(" · ", parts);
         if (parts.Count == 0) CmdFilter.Bind(ForegroundProperty, CmdFilter.GetResourceObservable("TextBrush"));
         else CmdFilter.Bind(ForegroundProperty, CmdFilter.GetResourceObservable("AccentBrush"));
+        UpdateFilterChips();
+    }
+
+    void UpdateFilterChips()
+    {
+        if (FilterChipsBar == null) return;
+        FilterChipsBar.Children.Clear();
+
+        void AddChip(string text, Action remove)
+        {
+            var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+            row.Children.Add(new TextBlock { Text = text, FontSize = 12, FontWeight = Avalonia.Media.FontWeight.Medium, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }
+                .Brush(TextBlock.ForegroundProperty, "AccentBrush"));
+            var close = new Button
+            {
+                Content = "×",
+                FontSize = 13,
+                Padding = new Avalonia.Thickness(3, 0),
+                MinWidth = 0,
+                MinHeight = 0,
+                Background = Avalonia.Media.Brushes.Transparent,
+                BorderThickness = new Avalonia.Thickness(0),
+                Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            }.Brush(Button.ForegroundProperty, "MutedBrush");
+            close.Click += (_, _) => remove();
+            row.Children.Add(close);
+            var chip = new Border
+            {
+                CornerRadius = new Avalonia.CornerRadius(12),
+                Padding = new Avalonia.Thickness(10, 3, 6, 3),
+                Margin = new Avalonia.Thickness(0, 0, 6, 4),
+                BorderThickness = new Avalonia.Thickness(1),
+                Child = row,
+            }.Brush(Border.BackgroundProperty, "SelectedBg").Brush(Border.BorderBrushProperty, "HoverBorderBrush");
+            FilterChipsBar.Children.Add(chip);
+        }
+
+        int count = 0;
+        if (filterKind != null)
+        {
+            count++;
+            var label = Kinds.First(k => k.Id == filterKind).Label;
+            AddChip($"{Loc.T("Type")}: {label}", () => SetFilter(null, filterDate));
+        }
+        if (filterDate != null)
+        {
+            count++;
+            var label = DateFilters.First(d => d.Id == filterDate).Label;
+            AddChip($"{Loc.T("Date modified")}: {label}", () => SetFilter(filterKind, null));
+        }
+        if (!string.IsNullOrEmpty(searchText))
+        {
+            count++;
+            var q = searchText;
+            AddChip($"{Loc.T("Filter")}: “{q}”", () =>
+            {
+                suppressSearch = true;
+                SearchBox.Text = "";
+                suppressSearch = false;
+                searchText = "";
+                SearchClearBtn.IsVisible = false;
+                if (!SearchBox.IsKeyboardFocusWithin) SearchBox.IsVisible = false;
+                RefreshView();
+                UpdateStatus();
+                UpdateFilterChips();
+            });
+        }
+        if (count >= 2)
+        {
+            var clearAll = Ui.Dlg(Loc.T("Clear filters"));
+            clearAll.MinWidth = 0;
+            clearAll.Padding = new Avalonia.Thickness(10, 3);
+            clearAll.FontSize = 11.5;
+            clearAll.Margin = new Avalonia.Thickness(2, 0, 0, 4);
+            clearAll.Click += (_, _) => ClearSearch(true);
+            FilterChipsBar.Children.Add(clearAll);
+        }
+        FilterChipsBar.IsVisible = count > 0;
     }
 
     // ---------- enabled state ----------

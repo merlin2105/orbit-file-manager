@@ -33,6 +33,8 @@ public partial class MainWindow
         new("address", Loc.T("Navigation"), Loc.T("Type a path"), "Ctrl+L", KeyScope.Anywhere),
         new("refresh", Loc.T("Navigation"), Loc.T("Refresh"), "F5", KeyScope.Anywhere),
         new("bookmark", Loc.T("Navigation"), Loc.T("Bookmark this folder"), "Ctrl+D", KeyScope.Anywhere),
+        new("palette", Loc.T("Navigation"), Loc.T("Command Palette"), "Ctrl+Shift+P", KeyScope.Anywhere),
+        new("terminal", Loc.T("View"), Loc.T("Toggle Mini-Terminal"), "Ctrl+Oem3", KeyScope.Anywhere),
 
         new("filter", Loc.T("View"), Loc.T("Filter this folder"), "Ctrl+F", KeyScope.Anywhere),
         new("hidden", Loc.T("View"), "Show / hide hidden items", "Ctrl+H", KeyScope.Anywhere),
@@ -67,6 +69,8 @@ public partial class MainWindow
     Dictionary<string, Action> ShortcutActions => shortcutActions ??= new()
     {
         ["find"] = OpenFind,
+        ["palette"] = OpenPalette,
+        ["terminal"] = ToggleMiniTerminal,
         ["settings"] = () => OpenSettings(null),
         ["preview"] = TogglePreview,
         ["undo"] = UndoLastAction,

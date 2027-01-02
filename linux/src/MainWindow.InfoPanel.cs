@@ -260,7 +260,14 @@ public partial class MainWindow
         {
             if (f.IsDir)
             {
-                if (!Directory.Exists(f.FullPath)) { InfoImage.Source = f.LargeIcon; return; }
+                if (global::Orbit.Drives.IsOrbitRcloneMount(f.FullPath))
+                {
+                    InfoImage.Source = f.LargeIcon;
+                    InfoHint.Text = Loc.T("Folder size skipped on cloud mounts.");
+                    InfoHint.IsVisible = true;
+                    return;
+                }
+                if (!await Task.Run(() => Directory.Exists(f.FullPath), ct)) { InfoImage.Source = f.LargeIcon; return; }
                 InfoHint.Text = Loc.T("Counting files and size…");
                 InfoHint.IsVisible = true;
                 var scan = await Task.Run(() => ScanFolder(f.FullPath, ct, 5000), ct);
@@ -441,7 +448,8 @@ public partial class MainWindow
         var sw = Stopwatch.StartNew();
         var stack = new Stack<string>();
         stack.Push(root);
-        while (stack.Count > 0)
+        int seen = 0;
+        while (stack.Count > 0 && complete)
         {
             ct.ThrowIfCancellationRequested();
             if (budgetMs > 0 && sw.ElapsedMilliseconds > budgetMs) { complete = false; break; }
@@ -459,10 +467,16 @@ public partial class MainWindow
             {
                 foreach (var (name, isDir, link, len) in en)
                 {
+                    if ((++seen & 63) == 0)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (budgetMs > 0 && sw.ElapsedMilliseconds > budgetMs) { complete = false; break; }
+                    }
                     if (isDir) { dirs++; if (!link) stack.Push(Path.Combine(dir, name)); }
                     else { files++; bytes += len; }
                 }
             }
+            catch (OperationCanceledException) { throw; }
             catch { }
         }
         return (dirs, files, bytes, complete);

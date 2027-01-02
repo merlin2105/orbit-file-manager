@@ -36,6 +36,28 @@ public partial class MainWindow
     internal static string PendingConvertPath;
     internal static (bool Locking, string Path)? PendingLock;
 
+    internal void OpenDuplicates(string path)
+    {
+        if (string.IsNullOrEmpty(path) || IsTag(path) || IsRemote(path) || Archives.IsArc(path)) path = Home;
+        if (!SafeDirExists(path)) { Toast(Loc.T("That folder isn't available")); return; }
+        new DuplicateWindow(this, path).Show();
+    }
+
+    internal void OpenOcrSearch(string initialQuery = "")
+    {
+        var path = current?.Path;
+        if (string.IsNullOrEmpty(path) || IsTag(path) || IsRemote(path) || Archives.IsArc(path)) path = Home;
+        new OcrSearchWindow(this, path, initialQuery).Show();
+    }
+
+    void MiniTerminalBtn_Click(object sender, Avalonia.Interactivity.RoutedEventArgs e) => ToggleMiniTerminal();
+    void FindOcr_Click(object sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var q = FindBox.Text ?? "";
+        CloseFind();
+        OpenOcrSearch(q);
+    }
+
     /// <summary>Tools section of the ⋯ menu.</summary>
     void AddToolItems(ContextMenu menu)
     {
@@ -43,6 +65,10 @@ public partial class MainWindow
         var sel = Selected().Where(f => !f.IsRemote && !f.InArchive).ToList();
         menu.Items.Add(new Separator());
         menu.Items.Add(MI(Loc.T("Analyze disk space…"), "", () => OpenSpace(current?.Path), null, local));
+        menu.Items.Add(MI(Loc.T("Find duplicates…"), "\ue8c8", () => OpenDuplicates(current?.Path), null, local));
+        menu.Items.Add(MI(Loc.T("Offline Text / OCR Search…"), "\ue721", () => OpenOcrSearch()));
+        menu.Items.Add(MI(Loc.T("Save workspace…"), "\ue8a7", SaveCurrentWorkspaceDialog));
+        menu.Items.Add(MI(Loc.T("Toggle Mini-Terminal"), "\ue756", ToggleMiniTerminal, "Ctrl+`"));
         menu.Items.Add(MI(Loc.T("Convert selected…"), "", () => OpenConvert(sel), null, ConvertibleGroup(sel).Count > 0));
     }
 
@@ -71,7 +97,11 @@ public partial class MainWindow
         if (localFiles.Count == 1)
         {
             var f = localFiles[0];
-            if (f.IsDir) menu.Items.Add(MI(Loc.T("Lock with password…"), "", () => OpenLock(f.FullPath, true)));
+            if (f.IsDir)
+            {
+                menu.Items.Add(MI(Loc.T("Find duplicates…"), "\ue8c8", () => OpenDuplicates(f.FullPath)));
+                menu.Items.Add(MI(Loc.T("Lock with password…"), "", () => OpenLock(f.FullPath, true)));
+            }
             else if (FolderLock.IsLockFile(f.FullPath)) menu.Items.Add(MI(Loc.T("Unlock…"), "", () => OpenLock(f.FullPath, false)));
         }
     }

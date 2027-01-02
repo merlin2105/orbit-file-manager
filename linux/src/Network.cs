@@ -16,38 +16,46 @@ namespace Orbit;
 public sealed class ServerEntry
 {
     public string Name { get; set; }
-    public string Protocol { get; set; } = "smb"; // smb | webdav | sftp | gdrive | dropbox
+    public string Protocol { get; set; } = "smb"; // smb | webdav | sftp | gdrive | dropbox | rclone
     public string Host { get; set; }
     public int Port { get; set; }
     public string User { get; set; }
     public string Path { get; set; }
     public bool Https { get; set; } = true;
     public string KeyFile { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string RemoteType { get; set; }
 
     [JsonIgnore]
-    public string Location => Protocol switch
-    {
-        "gdrive" or "dropbox" => CloudMount.MountedPath(Host) ?? Path ?? "",
-        "sftp" => Sftp.Make(string.IsNullOrWhiteSpace(User) ? Environment.UserName : User, Host, Port > 0 ? Port : 22,
-                            string.IsNullOrWhiteSpace(Path) ? "/" : Path),
-        _ => NetMount.UriFor(this)
-    };
+    public bool IsCloud => Protocol is "gdrive" or "dropbox" or "rclone";
+
+    [JsonIgnore]
+    public string EffectiveRemoteType => CloudMount.RcloneType(Protocol, RemoteType);
+
+    [JsonIgnore]
+    public string Location => IsCloud
+        ? CloudMount.MountedPath(Host) ?? Path ?? ""
+        : Protocol == "sftp"
+            ? Sftp.Make(string.IsNullOrWhiteSpace(User) ? Environment.UserName : User, Host, Port > 0 ? Port : 22,
+                        string.IsNullOrWhiteSpace(Path) ? "/" : Path)
+            : NetMount.UriFor(this);
 
     [JsonIgnore]
     public string DisplayName => !string.IsNullOrWhiteSpace(Name) ? Name : Protocol switch
     {
         "gdrive" => Host == "orbit-gdrive" ? Loc.T("Google Drive") : $"Google Drive ({Host})",
-        "dropbox" => Loc.T("Dropbox"),
+        "dropbox" => Host == "orbit-dropbox" ? Loc.T("Dropbox") : $"Dropbox ({Host})",
+        "rclone" => CloudProviders.DisplayNameFor(RemoteType, Host),
         "sftp" => $"{(string.IsNullOrEmpty(User) ? "" : User + "@")}{Host}",
         "webdav" => Host,
         _ => $"{Host}/{(Path ?? "").Replace('\\', '/').Trim('/')}".TrimEnd('/')
     };
 
     [JsonIgnore]
-    public string Glyph => Protocol switch { "sftp" => "", "webdav" => "", "gdrive" or "dropbox" => "", _ => "" };
+    public string Glyph => Protocol switch { "sftp" => "", "webdav" => "", "gdrive" or "dropbox" or "rclone" => "", _ => "" };
 
     [JsonIgnore]
-    public string Badge => Protocol switch { "sftp" => "SFTP", "webdav" => "WEBDAV", "gdrive" => "DRIVE", "dropbox" => "DROPBOX", _ => "SMB" };
+    public string Badge => CloudProviders.BadgeFor(Protocol, RemoteType);
 
     public ServerEntry Clone() => (ServerEntry)MemberwiseClone();
 }
@@ -546,15 +554,312 @@ public static class Sftp
 }
 
 // =====================================================================
-// Google Drive / Dropbox mounted as a folder through rclone + FUSE (both optional, user-installed).
-// Signing in happens in the provider's own page in the user's browser — Orbit never sees the password.
+// Cloud storage catalog & rclone remotes (mounted as folders via rclone + FUSE).
+// Signing in happens in the provider's own page or rclone's interactive CLI — Orbit never sees passwords.
 // =====================================================================
+public enum CloudAuthKind
+{
+    BrowserOAuth,
+    OAuthWithClientIdHint,
+    Interactive
+}
+
+public sealed record CloudRemote(string Name, string Type);
+
+public sealed record CloudBackendInfo(string Type, string Description);
+
+public sealed record CloudProvider(
+    string Type,
+    string Name,
+    string Badge,
+    string DefaultProfile,
+    CloudAuthKind Auth,
+    string[] SyncMatch,
+    string DownloadUrl,
+    string DownloadLabel,
+    string ConsoleUrl,
+    string ConsoleLabel,
+    string DocsUrl,
+    string Summary,
+    string Steps,
+    string DesktopInstallCmd = null,
+    string DesktopInstallHint = null);
+
+public static class CloudProviders
+{
+    public static readonly CloudProvider[] Curated =
+    {
+        new("drive", "Google Drive", "DRIVE", "orbit-gdrive", CloudAuthKind.OAuthWithClientIdHint,
+            new[] { "Google Drive" },
+            "https://support.google.com/drive/answer/10838124", "Ways to sync Google Drive",
+            "https://console.cloud.google.com/apis/library/drive.googleapis.com", "Google Cloud Console",
+            "https://rclone.org/drive/#making-your-own-client-id",
+            "Connect Google Drive via rclone. For reliable access without 403 rate limits, use your own OAuth Desktop client ID.",
+            "1. Open Google Cloud Console, create a project and enable Google Drive API.\n2. Under Google Auth Platform choose External and add your Google account as a test user.\n3. Create an OAuth Client ID of type Desktop app.\n4. Click Set up in terminal to paste Client ID and secret, or click Sign in & mount for an existing profile.",
+            null, null),
+        new("dropbox", "Dropbox", "DROPBOX", "orbit-dropbox", CloudAuthKind.BrowserOAuth,
+            new[] { "Dropbox" },
+            "https://www.dropbox.com/install-linux", "Get Dropbox for Linux",
+            null, null,
+            "https://rclone.org/dropbox/",
+            "Connect Dropbox with one-click browser sign-in via rclone, or use the Linux desktop app (~/Dropbox is detected automatically).",
+            "1. Click Sign in & mount — your browser opens Dropbox's login page.\n2. Approve access and close the tab.\n3. Optional desktop app: download the Linux package from dropbox.com or install dropbox via your package manager.",
+            null, null),
+        new("onedrive", "Microsoft OneDrive", "ONEDRIVE", "orbit-onedrive", CloudAuthKind.BrowserOAuth,
+            new[] { "OneDrive" },
+            "https://abraunegg.github.io/", "OneDrive Linux client",
+            null, null,
+            "https://rclone.org/onedrive/",
+            "Connect personal or Microsoft 365 OneDrive via browser login, or sync locally to ~/OneDrive.",
+            "1. Click Sign in & mount to open Microsoft's sign-in page in your browser.\n2. Or run Set up in terminal to choose Personal / Business / SharePoint.\n3. Optional local sync: install the community onedrive client (~/OneDrive is picked up automatically).",
+            PackageInstallCmd("onedrive"), "Optional Linux sync client"),
+        new("pcloud", "pCloud", "PCLOUD", "orbit-pcloud", CloudAuthKind.BrowserOAuth,
+            new[] { "pCloud" },
+            "https://www.pcloud.com/how-to-install-pcloud-drive-linux.html", "pCloud for Linux",
+            null, null,
+            "https://rclone.org/pcloud/",
+            "Use pCloud via the official desktop app (~/pCloudDrive is detected automatically) or mount it with rclone.",
+            "1. rclone: Click Sign in & mount and approve access in your browser (EU and US accounts are supported).\n2. Desktop app (Linux): Download the pCloud AppImage from pcloud.com, make it executable and launch it — Orbit automatically lists ~/pCloudDrive under Network.\n3. Note: AppImages need FUSE 2 (fuse2 / libfuse2). On Arch/CachyOS, pcloud-drive is also available via AUR.",
+            "chmod +x ~/Downloads/pcloud && ~/Downloads/pcloud", "Launch downloaded pCloud AppImage"),
+        new("mega", "MEGA", "MEGA", "orbit-mega", CloudAuthKind.Interactive,
+            new[] { "MEGA" },
+            "https://mega.io/desktop", "MEGAsync for Linux",
+            null, null,
+            "https://rclone.org/mega/",
+            "Connect MEGA using your email, password and optional 2FA code, or install MEGAsync (~/MEGA is detected automatically).",
+            "1. Click Set up in terminal — rclone asks for your MEGA email, password and 2FA code (if enabled).\n2. Enter n (new remote), the profile name below, and storage type mega.\n3. Optional desktop app: download MEGAsync from mega.io/desktop.",
+            null, null),
+        new("protondrive", "Proton Drive", "PROTON", "orbit-proton", CloudAuthKind.Interactive,
+            new[] { "Proton" },
+            "https://proton.me/drive/download", "Proton Drive info",
+            null, null,
+            "https://rclone.org/protondrive/",
+            "Connect Proton Drive interactively via rclone (email, password and 2FA).",
+            "1. Click Set up in terminal and enter n (new remote), the profile name below, and storage type protondrive.\n2. Sign in with your Proton username, password and 2FA code (or mailbox password if two-password mode is enabled).\n3. Note: Proton Drive in rclone is marked beta — refresh or re-auth if a session expires.",
+            null, null),
+        new("box", "Box", "BOX", "orbit-box", CloudAuthKind.BrowserOAuth,
+            new[] { "Box" },
+            null, null,
+            null, null,
+            "https://rclone.org/box/",
+            "Connect Box with browser OAuth via rclone.",
+            "1. Click Sign in & mount to open Box's sign-in page in your browser.\n2. Approve access — Orbit mounts Box as a folder while running.",
+            null, null),
+        new("iclouddrive", "iCloud Drive", "ICLOUD", "orbit-icloud", CloudAuthKind.Interactive,
+            new[] { "iCloud" },
+            null, null,
+            null, null,
+            "https://rclone.org/iclouddrive/",
+            "Connect Apple iCloud Drive interactively via rclone (Apple ID, password and 2FA trust token).",
+            "1. Click Set up in terminal and enter n (new remote), the profile name below, and storage type iclouddrive.\n2. Enter your Apple ID, password and the 2FA code sent to your Apple device.\n3. Note: Apple trust tokens expire after about 30 days and must be renewed with rclone config reconnect.",
+            null, null),
+        new("filen", "Filen", "FILEN", "orbit-filen", CloudAuthKind.Interactive,
+            new[] { "Filen" },
+            "https://filen.io/products/desktop", "Filen desktop app",
+            null, null,
+            "https://rclone.org/filen/",
+            "End-to-end encrypted cloud storage. Requires interactive login via rclone (email, password, 2FA / API key).",
+            "1. Click Set up in terminal and enter n (new remote), the profile name below, and storage type filen.\n2. Enter your Filen email, password and 2FA code when prompted.\n3. Optional: install the Filen Linux desktop app from filen.io.",
+            null, null),
+        new("internxt", "Internxt", "INTERNXT", "orbit-internxt", CloudAuthKind.Interactive,
+            new[] { "Internxt" },
+            "https://internxt.com/drive", "Internxt desktop app",
+            null, null,
+            "https://rclone.org/internxt/",
+            "Privacy-focused cloud storage, configured interactively with email, password and optional 2FA.",
+            "1. Click Set up in terminal and enter n (new remote), the profile name below, and storage type internxt.\n2. Follow the prompts for your Internxt credentials and 2FA code.",
+            null, null),
+        new("koofr", "Koofr", "KOOFR", "orbit-koofr", CloudAuthKind.Interactive,
+            new[] { "Koofr" },
+            "https://koofr.eu/desktop-apps/", "Koofr desktop app",
+            null, null,
+            "https://rclone.org/koofr/",
+            "EU cloud storage. Requires an app-specific password generated in Koofr's web settings.",
+            "1. In Koofr web UI open Preferences › Password › App passwords and generate a new password.\n2. Click Set up in terminal and enter n (new remote), the profile name below, and storage type koofr.\n3. Enter your email and the generated app password (not your main password).",
+            null, null),
+        new("jottacloud", "Jottacloud", "JOTTA", "orbit-jottacloud", CloudAuthKind.Interactive,
+            new[] { "Jottacloud" },
+            "https://www.jottacloud.com/", "Jottacloud website",
+            null, null,
+            "https://rclone.org/jottacloud/",
+            "Norwegian cloud storage. Configured interactively with a one-time personal login token.",
+            "1. In Jottacloud web settings create a Personal login token.\n2. Click Set up in terminal and enter n (new remote), the profile name below, and storage type jottacloud.\n3. Choose standard authentication and paste the token.",
+            null, null),
+        new("kdrive", "Infomaniak kDrive", "KDRIVE", "orbit-kdrive", CloudAuthKind.Interactive,
+            new[] { "kDrive" },
+            "https://www.infomaniak.com/en/kdrive", "kDrive website",
+            null, null,
+            "https://rclone.org/kdrive/",
+            "Swiss cloud storage by Infomaniak, configured interactively via rclone.",
+            "1. Click Set up in terminal and enter n (new remote), the profile name below, and storage type kdrive.\n2. Follow the prompts for your kDrive ID and login.",
+            null, null),
+        new("hidrive", "STRATO HiDrive", "HIDRIVE", "orbit-hidrive", CloudAuthKind.BrowserOAuth,
+            new[] { "HiDrive" },
+            null, null,
+            null, null,
+            "https://rclone.org/hidrive/",
+            "STRATO HiDrive cloud storage with browser OAuth via rclone.",
+            "1. Click Sign in & mount to open STRATO HiDrive's authorization page in your browser.\n2. Approve access — Orbit mounts HiDrive as a folder while running.",
+            null, null),
+        new("gphotos", "Google Photos", "GPHOTOS", "orbit-gphotos", CloudAuthKind.OAuthWithClientIdHint,
+            new[] { "Google Photos" },
+            null, null,
+            "https://console.cloud.google.com/apis/library/photoslibrary.googleapis.com", "Google Cloud Console",
+            "https://rclone.org/googlephotos/",
+            "Mount Google Photos via rclone. Using your own Google Cloud OAuth Client ID is strongly recommended.",
+            "1. Enable Google Photos Library API in Google Cloud Console and add your account as a test user.\n2. Create a Desktop OAuth Client ID.\n3. Click Set up in terminal to paste Client ID and secret, then approve in your browser.",
+            null, null),
+        new("yandex", "Yandex Disk", "YANDEX", "orbit-yandex", CloudAuthKind.BrowserOAuth,
+            new[] { "Yandex" },
+            null, null,
+            null, null,
+            "https://rclone.org/yandex/",
+            "Connect Yandex Disk with browser OAuth via rclone.",
+            "1. Click Sign in & mount to open Yandex's authorization page in your browser.\n2. Approve access and return to Orbit.",
+            null, null),
+        new("webdav", "Nextcloud / ownCloud / WebDAV", "WEBDAV", "orbit-webdav", CloudAuthKind.Interactive,
+            new[] { "Nextcloud", "ownCloud" },
+            "https://nextcloud.com/install/#install-clients", "Nextcloud client",
+            null, null,
+            "https://rclone.org/webdav/",
+            "Mount Nextcloud, ownCloud, Hetzner Storage Box or MagentaCLOUD via rclone WebDAV (with VFS cache).",
+            "1. Click Set up in terminal and enter n (new remote), the profile name below, and storage type webdav.\n2. Enter the WebDAV URL, select vendor (nextcloud / owncloud / other), username and app password.\n3. Tip: Simple WebDAV shares can also use the WebDAV tab directly via GVfs.",
+            null, null),
+        new("seafile", "Seafile", "SEAFILE", "orbit-seafile", CloudAuthKind.Interactive,
+            new[] { "Seafile" },
+            "https://www.seafile.com/en/download/", "Seafile client",
+            null, null,
+            "https://rclone.org/seafile/",
+            "Self-hosted or managed Seafile server, configured interactively via rclone.",
+            "1. Click Set up in terminal and enter n (new remote), the profile name below, and storage type seafile.\n2. Enter your Seafile server URL, username, password and optional 2FA code.",
+            null, null),
+        new("s3", "S3 (AWS / R2 / Hetzner / MinIO)", "S3", "orbit-s3", CloudAuthKind.Interactive,
+            Array.Empty<string>(),
+            null, null,
+            null, null,
+            "https://rclone.org/s3/",
+            "Any S3-compatible object storage (AWS S3, Cloudflare R2, Hetzner, Wasabi, MinIO, DigitalOcean Spaces).",
+            "1. Prepare your Access Key ID, Secret Access Key, region and endpoint URL.\n2. Click Set up in terminal and enter n (new remote), the profile name below, and storage type s3.\n3. Choose the matching provider entry and paste your keys.",
+            null, null),
+        new("b2", "Backblaze B2", "B2", "orbit-b2", CloudAuthKind.Interactive,
+            Array.Empty<string>(),
+            null, null,
+            null, null,
+            "https://rclone.org/b2/",
+            "Backblaze B2 cloud object storage, configured with an Application Key.",
+            "1. Create an Application Key (keyID + applicationKey) in Backblaze B2 web console.\n2. Click Set up in terminal and enter n (new remote), the profile name below, and storage type b2.",
+            null, null),
+        new("azureblob", "Azure Blob Storage", "AZURE", "orbit-azure", CloudAuthKind.Interactive,
+            Array.Empty<string>(),
+            null, null,
+            null, null,
+            "https://rclone.org/azureblob/",
+            "Microsoft Azure Blob Storage, configured with account name and key or SAS URL.",
+            "1. Click Set up in terminal and enter n (new remote), the profile name below, and storage type azureblob.\n2. Enter your storage account name and key or SAS URL.",
+            null, null),
+        new("storj", "Storj", "STORJ", "orbit-storj", CloudAuthKind.Interactive,
+            Array.Empty<string>(),
+            null, null,
+            null, null,
+            "https://rclone.org/storj/",
+            "Decentralized S3-compatible object storage, configured with an access grant or passphrase.",
+            "1. Create an Access Grant in Storj Satellite.\n2. Click Set up in terminal and enter n (new remote), the profile name below, and storage type storj.",
+            null, null),
+        new("crypt", "Crypt (encrypted folder)", "CRYPT", "orbit-crypt", CloudAuthKind.Interactive,
+            Array.Empty<string>(),
+            null, null,
+            null, null,
+            "https://rclone.org/crypt/",
+            "Client-side encryption layer on top of any existing rclone remote (e.g. orbit-gdrive:Encrypted).",
+            "1. First make sure the underlying remote (e.g. orbit-gdrive or orbit-dropbox) exists.\n2. Click Set up in terminal and enter n (new remote), the profile name below, and storage type crypt.\n3. Enter remote path like orbit-gdrive:Vault and store your encryption password safely — without it files cannot be recovered.",
+            null, null),
+    };
+
+    public static CloudProvider Find(string type) =>
+        string.IsNullOrWhiteSpace(type) ? null : Curated.FirstOrDefault(p => p.Type.Equals(type, StringComparison.OrdinalIgnoreCase));
+
+    public static CloudProvider ForBackend(string type, string description = null)
+    {
+        var known = Find(type);
+        if (known != null) return known;
+        var clean = string.IsNullOrWhiteSpace(type) ? "remote" : type.Trim().ToLowerInvariant();
+        var name = string.IsNullOrWhiteSpace(description) ? clean : $"{description} ({clean})";
+        var badge = clean.Length <= 8 ? clean.ToUpperInvariant() : clean[..8].ToUpperInvariant();
+        return new CloudProvider(
+            clean, name, badge, "orbit-" + clean, CloudAuthKind.Interactive,
+            Array.Empty<string>(), null, null, null, null,
+            $"https://rclone.org/{clean}/",
+            "Generic rclone backend — configured interactively in your terminal.",
+            $"1. Click Set up in terminal and enter n (new remote), the profile name below, and storage type {clean}.\n2. Follow rclone's prompts (see rclone docs for backend-specific options).",
+            null, null);
+    }
+
+    public static string ProtocolForType(string rcloneType) => rcloneType?.ToLowerInvariant() switch
+    {
+        "drive" => "gdrive",
+        "dropbox" => "dropbox",
+        _ => "rclone"
+    };
+
+    public static string BadgeFor(string protocol, string remoteType) => protocol switch
+    {
+        "sftp" => "SFTP",
+        "webdav" => "WEBDAV",
+        "gdrive" => "DRIVE",
+        "dropbox" => "DROPBOX",
+        "rclone" => Find(remoteType)?.Badge ?? (!string.IsNullOrWhiteSpace(remoteType) ? remoteType.ToUpperInvariant()[..Math.Min(8, remoteType.Length)] : "RCLONE"),
+        _ => "SMB"
+    };
+
+    public static string DisplayNameFor(string remoteType, string host)
+    {
+        var p = Find(remoteType);
+        if (p == null) return string.IsNullOrWhiteSpace(host) ? "rclone" : host;
+        var shortName = p.Name.Split('(')[0].Trim();
+        return string.Equals(host, p.DefaultProfile, StringComparison.OrdinalIgnoreCase) ? shortName : $"{shortName} ({host})";
+    }
+
+    public static string NextFreeProfile(string baseName, IEnumerable<CloudRemote> existing)
+    {
+        var used = new HashSet<string>(existing.Select(r => r.Name), StringComparer.OrdinalIgnoreCase);
+        if (!used.Contains(baseName)) return baseName;
+        for (int i = 2; i < 100; i++)
+        {
+            var candidate = $"{baseName}-{i}";
+            if (!used.Contains(candidate)) return candidate;
+        }
+        return baseName + "-new";
+    }
+
+    public static string PackageInstallCmd(params string[] packages)
+    {
+        var joined = string.Join(' ', packages);
+        if (IconService.Which("pacman") != null) return $"sudo pacman -S {joined}";
+        if (IconService.Which("apt-get") != null) return $"sudo apt update && sudo apt install -y {joined}";
+        if (IconService.Which("dnf") != null) return $"sudo dnf install -y {joined}";
+        if (IconService.Which("zypper") != null) return $"sudo zypper install -y {joined}";
+        return null;
+    }
+
+    public static string ToolsInstallCmd(bool needRclone, bool needFuse)
+    {
+        var pkgs = new List<string>();
+        if (needRclone) pkgs.Add("rclone");
+        if (needFuse) pkgs.Add("fuse3");
+        return pkgs.Count == 0 ? null : PackageInstallCmd(pkgs.ToArray());
+    }
+}
+
 public static class CloudMount
 {
     sealed record Mount(Process Proc, string Root);
     static readonly Dictionary<string, Mount> mounts = new(StringComparer.OrdinalIgnoreCase);
 
-    public static string RcloneType(string protocol) => protocol == "gdrive" ? "drive" : "dropbox";
+    public static string RcloneType(string protocol, string remoteType = null) =>
+        !string.IsNullOrWhiteSpace(remoteType) ? remoteType.Trim()
+        : protocol == "gdrive" ? "drive"
+        : protocol == "dropbox" ? "dropbox"
+        : null;
 
     public static string FindRclone() => IconService.Which("rclone") ?? (File.Exists(System.IO.Path.Combine(Xdg.Home, ".local/bin/rclone")) ? System.IO.Path.Combine(Xdg.Home, ".local/bin/rclone") : null);
 
@@ -573,22 +878,66 @@ public static class CloudMount
         return (p.ExitCode, (await outTask) + (await errTask));
     }
 
-    internal static async Task<string[]> GoogleDriveProfilesAsync(string rclone)
+    internal static async Task<CloudRemote[]> ListRemotesAsync(string rclone)
     {
-        var (code, output) = await RunAsync(rclone, new[] { "listremotes", "--type", "drive", "--exact" }, TimeSpan.FromSeconds(8));
+        var (code, output) = await RunAsync(rclone, new[] { "listremotes", "--long" }, TimeSpan.FromSeconds(8));
         if (code != 0) throw new IOException("rclone listremotes failed");
-        return output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Where(line => line.EndsWith(':'))
-            .Select(line => line[..^1])
-            .ToArray();
+        var list = new List<CloudRemote>();
+        foreach (var raw in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var line = raw.Trim();
+            int colon = line.IndexOf(':');
+            if (colon <= 0) continue;
+            var name = line[..colon].Trim();
+            var type = line[(colon + 1)..].Trim().Split(' ', '\t')[0].Trim();
+            if (name.Length > 0) list.Add(new CloudRemote(name, type));
+        }
+        return list.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
+    internal static async Task<CloudBackendInfo[]> ListBackendsAsync(string rclone)
+    {
+        var (code, output) = await RunAsync(rclone, new[] { "help", "backends" }, TimeSpan.FromSeconds(8));
+        if (code != 0) return Array.Empty<CloudBackendInfo>();
+        var list = new List<CloudBackendInfo>();
+        bool started = false;
+        foreach (var raw in output.Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (!started)
+            {
+                if (line.TrimStart().StartsWith("All rclone backends", StringComparison.OrdinalIgnoreCase)) started = true;
+                continue;
+            }
+            if (list.Count > 0 && string.IsNullOrWhiteSpace(line)) break;
+            if (!line.StartsWith("  ")) continue;
+            var trimmed = line.Trim();
+            int sp = trimmed.IndexOfAny(new[] { ' ', '\t' });
+            if (sp <= 0) continue;
+            var name = trimmed[..sp].Trim();
+            var desc = trimmed[(sp + 1)..].Trim();
+            if (name is "local" or "memory" || name.Length == 0) continue;
+            list.Add(new CloudBackendInfo(name, desc));
+        }
+        return list.OrderBy(b => b.Type, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    internal static async Task<string[]> ProfilesForTypeAsync(string rclone, string rcloneType)
+    {
+        var remotes = await ListRemotesAsync(rclone);
+        return remotes.Where(r => r.Type.Equals(rcloneType, StringComparison.OrdinalIgnoreCase)).Select(r => r.Name).ToArray();
+    }
+
+    internal static Task<string[]> GoogleDriveProfilesAsync(string rclone) => ProfilesForTypeAsync(rclone, "drive");
+
     /// <summary>Creates the rclone remote if needed; this opens the provider's sign-in page in the browser.</summary>
-    public static async Task<string> EnsureRemoteAsync(string rclone, string name, string protocol)
+    public static async Task<string> EnsureRemoteAsync(string rclone, string name, string protocol, string remoteType = null)
     {
         var (code, output) = await RunAsync(rclone, new[] { "listremotes" }, TimeSpan.FromSeconds(20));
         if (code == 0 && output.Split('\n').Any(l => l.Trim().Equals(name + ":", StringComparison.OrdinalIgnoreCase))) return null;
-        (code, output) = await RunAsync(rclone, new[] { "config", "create", name, RcloneType(protocol) }, TimeSpan.FromMinutes(10));
+        var type = RcloneType(protocol, remoteType);
+        if (string.IsNullOrWhiteSpace(type)) return "Missing rclone backend type for this remote.";
+        (code, output) = await RunAsync(rclone, new[] { "config", "create", name, type }, TimeSpan.FromMinutes(10));
         if (code != 0) return "Sign-in didn't complete. " + LastLine(output);
         return null;
     }
@@ -603,12 +952,32 @@ public static class CloudMount
 
     static string Unescape(string s) => s.Replace("\\040", " ").Replace("\\011", "\t").Replace("\\012", "\n").Replace("\\134", "\\");
 
+    public static string MountPathFor(string name) =>
+        System.IO.Path.Combine(Xdg.Data, "Orbit", "mounts", "remote-" + Uri.EscapeDataString(name));
+
+    /// <summary>Unmounts (including orphaned mounts from earlier sessions) and deletes the remote from rclone.conf.</summary>
+    internal static async Task<string> DeleteRemoteAsync(string rclone, string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "Missing remote name.";
+        Unmount(name);
+        try
+        {
+            var root = MountPathFor(name);
+            if (IsMountPoint(root))
+                Process.Start("fusermount3", new[] { "-u", "-z", root })?.WaitForExit(3000);
+        }
+        catch { }
+        var (code, output) = await RunAsync(rclone, new[] { "config", "delete", name }, TimeSpan.FromSeconds(15));
+        if (code != 0) return LastLine(output) is { Length: > 0 } err ? err : "rclone config delete failed.";
+        return null;
+    }
+
     /// <summary>Starts "rclone mount" in the background and waits for the folder to appear.</summary>
     public static async Task<(string root, string error)> MountAsync(string rclone, string name, string label)
     {
         var existing = MountedPath(name);
         if (existing != null) return (existing, null);
-        var root = System.IO.Path.Combine(Xdg.Data, "Orbit", "mounts", "remote-" + Uri.EscapeDataString(name));
+        var root = MountPathFor(name);
         try { Directory.CreateDirectory(root); } catch (Exception ex) { return (null, ex.Message); }
         if (IsMountPoint(root)) { try { Process.Start("fusermount3", new[] { "-u", root })?.WaitForExit(3000); } catch { } }
         var psi = new ProcessStartInfo(rclone) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };

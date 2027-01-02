@@ -63,7 +63,8 @@ public static class IconService
             if (cache.TryGetValue(key, out var packed)) return packed;
             return Enqueue(new Job(key, name, f.Name, f.IsDir, px, ModePack), ready);
         }
-        if (large && !f.IsDir && !f.IsRemote && WantsThumbnail(f))
+        bool remote = f.IsRemote || Drives.IsOrbitRcloneMount(f.FullPath);
+        if (large && !f.IsDir && !remote && WantsThumbnail(f))
         {
             mode = ModeThumb;
             key = $"{px}|t|{f.FullPath}|{f.Modified.Ticks}";
@@ -95,8 +96,9 @@ public static class IconService
     {
         if (!IconPack.IsActive) return false;
         if (f.IsDir) return f.IsRemote || f.FullPath != "/";
-        if (large && !f.IsRemote && ModelExts.Contains(f.Ext)) return !AppSettings.Current.ModelThumbnails;
-        if (large && !f.IsRemote && AppSettings.Current.PackThumbnails && (MediaExts.Contains(f.Ext) || CoverExts.Contains(f.Ext))) return false;
+        bool remote = f.IsRemote || Drives.IsOrbitRcloneMount(f.FullPath);
+        if (large && !remote && ModelExts.Contains(f.Ext)) return !AppSettings.Current.ModelThumbnails;
+        if (large && !remote && AppSettings.Current.PackThumbnails && (MediaExts.Contains(f.Ext) || CoverExts.Contains(f.Ext))) return false;
         return true;
     }
 

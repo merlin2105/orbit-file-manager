@@ -104,6 +104,8 @@ public partial class MainWindow
         WireSplit();
         WireDropzone();
         WirePreview();
+        WirePalette();
+        WireMiniTerminal();
         Splitter.DragCompleted += (_, _) => { if (SidebarCol.ActualWidth >= 180) S.SidebarWidth = SidebarCol.ActualWidth; SaveSoon(); };
     }
 
@@ -556,6 +558,7 @@ public partial class MainWindow
         SearchClearBtn.IsVisible = !string.IsNullOrEmpty(SearchBox.Text);
         RefreshView();
         UpdateStatus();
+        UpdateFilterChips();
     }
 
     void SearchClearBtn_Click(object sender, RoutedEventArgs e)
@@ -587,6 +590,7 @@ public partial class MainWindow
         SearchClearBtn.IsVisible = false;
         if (!SearchBox.IsKeyboardFocusWithin) SearchBox.IsVisible = false;
         if (had) { RefreshView(); UpdateStatus(); }
+        UpdateFilterChips();
         if (focusList) { SearchBox.IsVisible = false; FocusList(); }
     }
 

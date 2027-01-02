@@ -30,7 +30,7 @@ public partial class MainWindow
         }
         var window = new OrbitWindow
         {
-            Title = Loc.T("Activity"), Width = 540, Height = 440,
+            Title = Loc.T("Activity"), Width = 560, Height = 520,
             MinWidth = 420, MinHeight = 300, CanResize = true,
         };
         var root = new DockPanel();
@@ -143,7 +143,19 @@ public partial class MainWindow
         double? progress;
         string speed;
         string resultText;
+        string errorDetails;
+        string targetPath;
+        bool isError;
+        bool isCancelled;
+        bool paused;
+        bool cancelling;
+        Action onCancel;
+        Action<bool> onPause;
         DateTime finishedAt;
+
+        static readonly IBrush ErrorBrush = new SolidColorBrush(Color.Parse("#F38BA8"));
+        static readonly IBrush ErrorBorderBrush = new SolidColorBrush(Color.Parse("#77F38BA8"));
+        static readonly IBrush WarnBrush = new SolidColorBrush(Color.Parse("#E5A000"));
 
         internal FileActivity(MainWindow owner, string label, string details)
         {
@@ -165,27 +177,110 @@ public partial class MainWindow
             owner.FileActivityPanel.IsVisible = true;
         }
 
+        internal FileActivity SetTarget(string path)
+        {
+            if (!string.IsNullOrWhiteSpace(path)) OnUi(() => { targetPath = path; owner.RefreshFileOperations(); });
+            return this;
+        }
+
+        internal FileActivity SetCancel(Action cancelAction)
+        {
+            onCancel = cancelAction;
+            OnUi(owner.RefreshFileOperations);
+            return this;
+        }
+
+        internal FileActivity SetPause(Action<bool> pauseAction)
+        {
+            onPause = pauseAction;
+            OnUi(owner.RefreshFileOperations);
+            return this;
+        }
+
+        internal void SetPausedState(bool value) => OnUi(() =>
+        {
+            if (closed || paused == value) return;
+            paused = value;
+            UpdateSidebarStatus();
+            owner.RefreshFileOperations();
+        });
+
+        internal void RequestCancel()
+        {
+            if (closed || cancelling || onCancel == null) return;
+            cancelling = true;
+            paused = false;
+            try { onPause?.Invoke(false); } catch { }
+            try { onCancel(); } catch { }
+            UpdateSidebarStatus();
+            owner.RefreshFileOperations();
+        }
+
+        void TogglePause()
+        {
+            if (closed || cancelling || onPause == null) return;
+            paused = !paused;
+            try { onPause(paused); } catch { }
+            UpdateSidebarStatus();
+            owner.RefreshFileOperations();
+        }
+
+        void UpdateSidebarStatus()
+        {
+            if (closed) return;
+            if (cancelling)
+            {
+                percent.IsVisible = true;
+                percent.Text = Loc.T("Stopping…");
+                bar.IsIndeterminate = true;
+            }
+            else if (paused)
+            {
+                percent.IsVisible = true;
+                percent.Text = Loc.T("Paused");
+                bar.IsIndeterminate = false;
+            }
+            else
+            {
+                bar.IsIndeterminate = !progress.HasValue;
+                percent.IsVisible = progress.HasValue;
+                if (progress is double p)
+                    percent.Text = speed != null ? $"{p:N0} %  ·  {speed}" : $"{p:N0} %";
+            }
+        }
+
         internal Control BuildCard(bool running)
         {
-            var body = new StackPanel { Spacing = 6 };
+            var body = new StackPanel { Spacing = 7 };
             var top = new DockPanel();
 
             var statusText = running
-                ? (progress.HasValue ? $"{progress.Value:N0} %{(speed != null ? "  ·  " + speed : "")}" : Loc.T("In progress"))
+                ? (cancelling ? Loc.T("Stopping…")
+                    : paused ? (progress.HasValue ? $"{Loc.T("Paused")}  ·  {progress.Value:N0} %" : Loc.T("Paused"))
+                    : progress.HasValue ? $"{progress.Value:N0} %{(speed != null ? "  ·  " + speed : "")}" : Loc.T("In progress"))
                 : $"{resultText}  ·  {finishedAt.ToString("t", CultureInfo.CurrentCulture)}";
+
             var status = new TextBlock
             {
                 Text = statusText,
                 FontSize = 12,
-                FontWeight = running ? FontWeight.SemiBold : FontWeight.Normal,
+                FontWeight = running || isError ? FontWeight.SemiBold : FontWeight.Normal,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(10, 0, 0, 0),
-            }.Brush(TextBlock.ForegroundProperty, running ? "AccentBrush" : "MutedBrush");
+            };
+            if (isError) status.Foreground = ErrorBrush;
+            else if (isCancelled || (running && paused)) status.Foreground = WarnBrush;
+            else status.Brush(TextBlock.ForegroundProperty, running ? "AccentBrush" : "MutedBrush");
             DockPanel.SetDock(status, Dock.Right);
             top.Children.Add(status);
 
             var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-            titleRow.Children.Add(Ui.Glyph(running ? "\ue72c" : "\ue73e", 13.5, running ? "AccentBrush" : "MutedBrush"));
+            if (isError)
+                titleRow.Children.Add(new TextBlock { Text = "\ue7ba", FontFamily = (FontFamily)Application.Current.FindResource("IconFont"), FontSize = 13.5, Foreground = ErrorBrush, VerticalAlignment = VerticalAlignment.Center });
+            else if (isCancelled)
+                titleRow.Children.Add(new TextBlock { Text = "\ue711", FontFamily = (FontFamily)Application.Current.FindResource("IconFont"), FontSize = 12, Foreground = WarnBrush, VerticalAlignment = VerticalAlignment.Center });
+            else
+                titleRow.Children.Add(Ui.Glyph(running ? (paused ? "\ue769" : "\ue72c") : "\ue73e", 13.5, running ? (paused ? "MutedBrush" : "AccentBrush") : "MutedBrush"));
             titleRow.Children.Add(new TextBlock
             {
                 Text = label,
@@ -202,38 +297,90 @@ public partial class MainWindow
                 {
                     Height = 4,
                     CornerRadius = new CornerRadius(2),
-                    IsIndeterminate = !progress.HasValue,
+                    IsIndeterminate = !progress.HasValue && !paused,
                     Value = Math.Clamp(progress ?? 0, 0, 100),
-                }
-                .Brush(ProgressBar.ForegroundProperty, "AccentGradientBrush")
-                .Brush(ProgressBar.BackgroundProperty, "TrackBrush");
+                }.Brush(ProgressBar.BackgroundProperty, "TrackBrush");
+                if (paused || cancelling) cardBar.Foreground = WarnBrush;
+                else cardBar.Brush(ProgressBar.ForegroundProperty, "AccentGradientBrush");
                 body.Children.Add(cardBar);
             }
 
             if (!string.IsNullOrWhiteSpace(details))
                 body.Children.Add(Ui.Sub(details));
 
-            return Ui.Row(body, new Thickness(14, 10), new Thickness(0));
+            if (isError && !string.IsNullOrWhiteSpace(errorDetails))
+            {
+                var firstLine = errorDetails.Split('\n', StringSplitOptions.RemoveEmptyEntries)[0];
+                body.Children.Add(new TextBlock
+                {
+                    Text = firstLine,
+                    FontSize = 12,
+                    Foreground = ErrorBrush,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0) };
+            if (running && onPause != null)
+            {
+                var pauseBtn = Ui.Dlg(paused ? Loc.T("Resume") : Loc.T("Pause"));
+                pauseBtn.MinWidth = 0;
+                pauseBtn.Padding = new Thickness(12, 4);
+                pauseBtn.IsEnabled = !cancelling;
+                pauseBtn.Click += (_, _) => TogglePause();
+                actions.Children.Add(pauseBtn);
+            }
+            if (running && onCancel != null)
+            {
+                var cancelBtn = Ui.Dlg(cancelling ? Loc.T("Stopping…") : Loc.T("Cancel"));
+                cancelBtn.MinWidth = 0;
+                cancelBtn.Padding = new Thickness(12, 4);
+                cancelBtn.IsEnabled = !cancelling;
+                cancelBtn.Click += (_, _) => RequestCancel();
+                actions.Children.Add(cancelBtn);
+            }
+            if (!running && isError && !string.IsNullOrWhiteSpace(errorDetails) && errorDetails.Contains('\n'))
+            {
+                var detBtn = Ui.Dlg(Loc.T("Details"));
+                detBtn.MinWidth = 0;
+                detBtn.Padding = new Thickness(12, 4);
+                detBtn.Click += (_, _) => Dialog.Info((Window)owner.fileOperationsWindow ?? owner, label, errorDetails, warning: true);
+                actions.Children.Add(detBtn);
+            }
+            if (!running && !string.IsNullOrWhiteSpace(targetPath))
+            {
+                var openBtn = Ui.Dlg(Loc.T("Open target folder"));
+                openBtn.MinWidth = 0;
+                openBtn.Padding = new Thickness(12, 4);
+                openBtn.Click += (_, _) =>
+                {
+                    if (MainWindow.SafeDirExists(targetPath)) owner.Navigate(targetPath);
+                    else if (System.IO.File.Exists(targetPath)) owner.ShowInOrbit(targetPath);
+                    else owner.Toast(Loc.T("Folder not found"));
+                };
+                actions.Children.Add(openBtn);
+            }
+            if (actions.Children.Count > 0) body.Children.Add(actions);
+
+            var card = Ui.Row(body, new Thickness(14, 10), new Thickness(0));
+            if (isError && card is Border b) b.BorderBrush = ErrorBorderBrush;
+            return card;
         }
 
         internal void Report(double? value, string speed = null) => OnUi(() =>
         {
             if (closed) return;
             progress = value;
-            this.speed = speed;
-            bar.IsIndeterminate = !value.HasValue;
-            percent.IsVisible = value.HasValue;
-            if (value is double p)
-            {
-                bar.Value = Math.Clamp(p, 0, 100);
-                percent.Text = speed != null ? $"{p:N0} %  ·  {speed}" : $"{p:N0} %";
-            }
+            this.speed = paused ? null : speed;
+            bar.IsIndeterminate = !value.HasValue && !paused;
+            if (value is double p) bar.Value = Math.Clamp(p, 0, 100);
+            UpdateSidebarStatus();
             owner.RefreshFileOperations();
         });
 
         public void Dispose() => Finish(null);
 
-        internal void Finish(string result) => OnUi(() =>
+        internal void Finish(string result, string errorDetails = null, bool isError = false, bool cancelled = false) => OnUi(() =>
         {
             if (closed) return;
             closed = true;
@@ -241,6 +388,9 @@ public partial class MainWindow
             if (result != null)
             {
                 resultText = result;
+                this.errorDetails = errorDetails;
+                this.isError = isError;
+                isCancelled = cancelled;
                 finishedAt = DateTime.Now;
                 owner.recentFileActivities.Insert(0, this);
                 if (owner.recentFileActivities.Count > 20)
