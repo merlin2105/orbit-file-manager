@@ -254,6 +254,7 @@ Wayland or X11 (Orbit uses XWayland on Wayland). No root / `sudo` needed for Orb
    | `udisks2` | Opening and ejecting USB drives, mounting ISO images |
    | `rclone` + `fuse3` | Mounting Google Drive, Dropbox and other cloud services as a folder |
    | `tesseract` + language data | Finding text in screenshots (offline text search) |
+   | `opencascade` 7.9 | 3D preview of STEP files (STL and 3MF work without it) |
 
    One command installs them all:
    - **Arch, Manjaro, EndeavourOS:** `sudo pacman -S --needed mpv ffmpeg poppler imagemagick gvfs gvfs-smb udisks2 rclone fuse3 tesseract tesseract-data-eng tesseract-data-deu`

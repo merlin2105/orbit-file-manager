@@ -35,6 +35,7 @@ Everything Orbit needs is inside the download (no .NET to install). `./uninstall
 | `rclone` + `fuse3` | Mounting Google Drive, Dropbox and other cloud services as a folder |
 | `tesseract` + language data | Finding text in screenshots (offline text search) |
 | `git` | Branch and status dots inside repositories |
+| `opencascade` **7.9** | 3D preview and thumbnails of STEP files. With another version, or without it, only the STEP preview is missing; STL and 3MF always work |
 | `kdeconnect` | Share › Send to your phone |
 
 ## What's different from Windows

@@ -133,7 +133,7 @@ First release of the fork, based on Orbit 1.0.11.
 - **Sortieren und Gruppieren wie in Dolphin**, Ordner zuerst.
 - **Zoom in allen Ansichten** per Regler und Strg+Mausrad.
 - **Info-Leiste** (F11) mit Vorschau, Bild- und Mediendaten und Ordnergröße.
-- **Drehbare 3D-Vorschau** für STEP, STL und 3MF, dazu Miniaturbilder.
+- **Drehbare 3D-Vorschau** für STEP, STL und 3MF, dazu Miniaturbilder. STEP braucht OpenCascade 7.9.
 - **Musik-Player** für Audiodateien direkt in Orbit (über `mpv`), Albumcover als Miniaturbild.
 - **Rückgängig** (Strg+Z) für Verschieben, Umbenennen und Papierkorb, auch über Laufwerke hinweg.
 - **Mehrere Dateien umbenennen** mit Muster, Suchen und Ersetzen und Vorschau.
@@ -161,7 +161,7 @@ First release of the fork, based on Orbit 1.0.11.
 - **Sorting and grouping like Dolphin**, folders first.
 - **Zoom in every view** with a slider and Ctrl+wheel.
 - **Info panel** (F11) with preview, picture and media details and folder size.
-- **Rotatable 3D preview** for STEP, STL and 3MF, plus thumbnails.
+- **Rotatable 3D preview** for STEP, STL and 3MF, plus thumbnails. STEP needs OpenCascade 7.9.
 - **Music player** for audio files right in Orbit (through `mpv`), album art as thumbnails.
 - **Undo** (Ctrl+Z) for move, rename and Trash, across drives too.
 - **Batch rename** with patterns, search and replace and a preview.
