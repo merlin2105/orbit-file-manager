@@ -164,6 +164,7 @@ public partial class MainWindow
                             Log($"  winsize {Width}x{Height}");
                             break;
                         }
+                    case "winstate": WindowState = Enum.Parse<WindowState>(arg); break;
                     case "hovertileplay":
                         {
                             var tpBtn = GridList.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Classes.Contains("tileplay"));
@@ -316,6 +317,17 @@ public partial class MainWindow
                     case "toast": Toast(arg); break;
                     case "safetytest": await RunSafetyTest(arg, Log); break;
                     case "speedtest": await RunSpeedTest(arg, Log); break;
+                    case "spacetest": await RunSpaceTest(arg, Log); break;
+                    case "collect": foreach (var c in arg.Split(';')) OpenSpaceWindow.TestDrag(c); break;
+                    case "spacefly": var sf = arg.Split(';'); OpenSpaceWindow.TestFly(sf[0], int.Parse(sf[1]));
+                        if (sf.Length < 3) break;
+                        await Task.Delay(220); // a picture from mid-flight, without waiting for KWin
+                        var flight = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(1100, 760));
+                        flight.Render(OpenSpaceWindow);
+                        flight.Save(Path.Combine(TestOut, sf[2] + ".png"));
+                        break;
+                    case "collecttip": OpenSpaceWindow.TestTip(); break;
+                    case "collectdelete": _ = OpenSpaceWindow.AskDeleteCollected(); break;
                     case "themetest": await RunThemeTest(arg, Log); break;
                     case "edittheme": OpenThemeEditor(arg); break;
                     case "editcolor": var ec = arg.Split('='); if (ec.Length > 1) themeEditor.Set(ec[0], ec[1]); else themeEditor.OpenPicker(arg); break;

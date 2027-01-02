@@ -329,7 +329,10 @@ public partial class MainWindow : Window
         S.Maximized = WindowState == WindowState.Maximized;
         if (WindowState == WindowState.Normal && Width > 0 && !double.IsNaN(Width))
         {
-            S.Left = Position.X; S.Top = Position.Y; S.Width = Width; S.Height = Height;
+            S.Left = Position.X; S.Top = Position.Y;
+            // fractional scaling rounds the size up at every start; saving that would make the window grow each time
+            if (Math.Abs(Width - S.Width) >= 3) S.Width = Width;
+            if (Math.Abs(Height - S.Height) >= 3) S.Height = Height;
         }
         if (!S.SidebarCollapsed && SidebarCol.ActualWidth >= 180) S.SidebarWidth = SidebarCol.ActualWidth;
         foreach (var t in SectionToggles) S.Sections[(string)t.Content] = t.IsChecked == true;

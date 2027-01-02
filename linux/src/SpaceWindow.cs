@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Enumeration;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,7 +14,7 @@ using Avalonia.Media;
 namespace Orbit;
 
 /// <summary>"Where your space goes": a bubble map of what fills a folder or drive.</summary>
-public sealed class SpaceWindow : OrbitWindow
+public sealed partial class SpaceWindow : OrbitWindow
 {
     sealed class Node
     {
@@ -26,13 +24,14 @@ public sealed class SpaceWindow : OrbitWindow
         public int Files;
         public bool Selected;
         public FileItem Item;
+        public double Shade; // 0 … 1: its size next to the biggest bubble, as a colour
     }
 
     readonly MainWindow main;
     string root;
     CancellationTokenSource cts;
     List<Node> nodes = new();
-    ConcurrentDictionary<string, List<Node>> scannedDirectories = new(StringComparer.Ordinal);
+    SpaceScan scan; // what was read so far
     int totalFiles;
     bool scanning, deleting;
     long driveTotal, driveUsed;
@@ -124,9 +123,9 @@ public sealed class SpaceWindow : OrbitWindow
         grid.Children.Add(header);
 
         // bubbles
-        var mid = new Grid { Margin = new Thickness(20, 0) };
+        var mid = new Grid { Margin = new Thickness(1, 0) };
         Grid.SetRow(mid, 2);
-        mid.Children.Add(bubbles);
+        mid.Children.Add(BuildSky());
         scanText = new TextBlock { FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
         mid.Children.Add(scanText);
         grid.Children.Add(mid);
@@ -163,14 +162,17 @@ public sealed class SpaceWindow : OrbitWindow
             .Brush(Border.BackgroundProperty, "PanelBg").Brush(Border.BorderBrushProperty, "LineBrush");
         DockPanel.SetDock(selCard, Dock.Right);
         footer.Children.Add(selCard);
-        footer.Children.Add(statusText);
+        footer.Children.Add(BuildCollection());
         grid.Children.Add(footer);
-        SetBody(WithResizeGrips(grid));
+        SetBody(WithResizeGrips(new Panel { Children = { grid, dragLayer } }));
+        bubbles.PointerMoved += (_, e) => DragMove(e.GetPosition(dragLayer));
+        bubbles.PointerReleased += (_, e) => { DragEnd(e.GetPosition(dragLayer)); e.Pointer.Capture(null); };
+        bubbles.PointerCaptureLost += (_, _) => DragCancel();
 
         Opened += (_, _) => Scan();
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) Close();
+            if (e.Key == Key.Escape) { if (ghost != null) DragCancel(); else Close(); }
             else if (e.Key == Key.Back) Up();
         };
     }
@@ -215,6 +217,7 @@ public sealed class SpaceWindow : OrbitWindow
         var ct = cts.Token;
         nodes = new List<Node>();
         totalFiles = 0;
+        ResetZoom();
         scanning = true;
         statusText.Text = "";
         pathText.Text = root;
@@ -231,18 +234,23 @@ public sealed class SpaceWindow : OrbitWindow
                 scanText.Text = $"{Loc.T("Scanning…")} {files:N0}";
         });
         var dir = root;
-        var cached = scannedDirectories;
+        var known = scan;
         List<Node> result;
         try
         {
-            (result, cached) = await Task.Run(() =>
+            if (known?.Find(dir) == null) scan = null; // comes back when it's complete
+            (result, known) = await Task.Run(() =>
             {
-                if (cached.TryGetValue(dir, out var children))
-                    return (ReadFolder(dir, children, ct), cached);
-
-                var excluded = ExcludedMounts(dir, RecycleBin.Mounts());
-                var index = ScanTree(dir, excluded, progress, ct);
-                return (ReadFolder(dir, index[dir], ct), index);
+                known ??= new SpaceScan();
+                if (known.Find(dir) == null)
+                {
+                    // going up keeps what was read below; a folder somewhere else starts anew
+                    var excluded = ExcludedMounts(dir, RecycleBin.Mounts());
+                    if (known.Top is { } top && (excluded.Contains(top) || !top.StartsWith(dir.TrimEnd('/') + "/", StringComparison.Ordinal))) known = new SpaceScan();
+                    known.Read(dir, excluded, progress, ct);
+                }
+                if (known.Find(dir).Failed) throw new UnauthorizedAccessException(Loc.T("This folder can't be read."));
+                return (ReadFolder(known, dir), known);
             }, ct);
         }
         catch (OperationCanceledException) { return; }
@@ -250,17 +258,20 @@ public sealed class SpaceWindow : OrbitWindow
         {
             if (ct.IsCancellationRequested) return;
             scanning = false;
-            scanText.Text = "Couldn't scan this folder: " + ex.Message;
+            scanText.Text = ex.Message;
             return;
         }
         if (ct.IsCancellationRequested) return;
-        scannedDirectories = cached;
+        scan = known;
         scanning = false;
         nodes = result;
         totalFiles = result.Sum(n => n.Files);
         scanText.IsVisible = nodes.Count == 0;
         scanText.Text = nodes.Count == 0 ? Loc.T("This folder is empty") : "";
-        statusText.Text = $"{Loc.T("Logical file size")} · {Fmt.Size(nodes.Sum(n => n.Size))} · {totalFiles:N0} {Loc.T("files")}";
+        int unreadable = scan.Find(dir).Unreadable;
+        statusText.Text = $"{Loc.T("Space used on the drive")} · {Fmt.Size(nodes.Sum(n => n.Size))} · {totalFiles:N0} {Loc.T("files")}"
+            + (unreadable > 0 ? " · " + string.Format(Loc.T("{0} folders can't be read"), unreadable.ToString("N0")) : "");
+        ToolTip.SetTip(statusText, unreadable > 0 ? Loc.T("You don't have permission for some folders, so what's in them is missing here.") : null);
         Redraw();
         UpdateSelection();
     }
@@ -275,123 +286,10 @@ public sealed class SpaceWindow : OrbitWindow
             .Select(m => m.Mount).ToHashSet(StringComparer.Ordinal);
     }
 
-    static readonly EnumerationOptions ScanOptions = new()
+    static List<Node> ReadFolder(SpaceScan scan, string dir)
     {
-        IgnoreInaccessible = true,
-        AttributesToSkip = FileAttributes.ReparsePoint
-    };
-
-    static FileSystemEnumerable<(string Path, long Size, bool IsDirectory)> Entries(string dir, bool filePaths)
-        => new(dir, (ref FileSystemEntry entry) => (
-            entry.IsDirectory || filePaths ? entry.ToFullPath() : null,
-            entry.IsDirectory ? 0 : entry.Length,
-            entry.IsDirectory), ScanOptions);
-
-    static ConcurrentDictionary<string, List<Node>> ScanTree(string dir, HashSet<string> excluded,
-        IProgress<int> progress, CancellationToken ct)
-    {
-        var index = new ConcurrentDictionary<string, List<Node>>(StringComparer.Ordinal);
-        var frontier = new List<Node>();
-        int files = 0;
-        long lastReport = Environment.TickCount64;
-
-        void ReadDirectory(Node folder)
-        {
-            var children = new List<Node>();
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                foreach (var entry in Entries(folder.Path, false))
-                {
-                    ct.ThrowIfCancellationRequested();
-                    if (entry.IsDirectory)
-                    {
-                        if (!excluded.Contains(entry.Path))
-                            children.Add(new Node
-                            {
-                                Name = System.IO.Path.GetFileName(entry.Path),
-                                Path = entry.Path, IsDir = true
-                            });
-                    }
-                    else
-                    {
-                        folder.Size += entry.Size;
-                        folder.Files++;
-                    }
-                }
-            }
-            catch (DirectoryNotFoundException) { }
-            catch (UnauthorizedAccessException) { }
-            index[folder.Path] = children;
-            int count = Interlocked.Add(ref files, folder.Files);
-            long previous = Volatile.Read(ref lastReport);
-            long now = Environment.TickCount64;
-            if (now - previous >= 500 && Interlocked.CompareExchange(ref lastReport, now, previous) == previous)
-                progress.Report(count);
-        }
-
-        void CollectFrontier(Node folder, int depth)
-        {
-            if (depth == 3)
-            {
-                frontier.Add(folder);
-                return;
-            }
-            ReadDirectory(folder);
-            foreach (var child in index[folder.Path])
-                CollectFrontier(child, depth + 1);
-        }
-
-        void AddChildTotals(Node folder, Node child)
-        {
-            folder.Size += child.Size;
-            folder.Files += child.Files;
-        }
-
-        void ScanBranch(Node folder)
-        {
-            ReadDirectory(folder);
-            foreach (var child in index[folder.Path])
-            {
-                ScanBranch(child);
-                AddChildTotals(folder, child);
-            }
-        }
-
-        void FinishFrontierParents(Node folder, int depth)
-        {
-            if (depth == 3) return;
-            foreach (var child in index[folder.Path])
-            {
-                FinishFrontierParents(child, depth + 1);
-                AddChildTotals(folder, child);
-            }
-        }
-
-        // Split below /home/<user> so the biggest top-level folder can use several workers.
-        var rootNode = new Node { Path = dir };
-        CollectFrontier(rootNode, 0);
-        Parallel.ForEach(frontier, new ParallelOptions
-        {
-            CancellationToken = ct,
-            MaxDegreeOfParallelism = Math.Min(8, Environment.ProcessorCount)
-        }, ScanBranch);
-        FinishFrontierParents(rootNode, 0);
-        return index;
-    }
-
-    static List<Node> ReadFolder(string dir, List<Node> children, CancellationToken ct)
-    {
-        var result = children.Select(n => new Node
-        {
-            Name = n.Name, Path = n.Path, IsDir = true, Size = n.Size, Files = n.Files
-        }).ToList();
-        foreach (var entry in Entries(dir, true))
-        {
-            ct.ThrowIfCancellationRequested();
-            if (entry.IsDirectory) continue;
-            result.Add(new Node { Name = System.IO.Path.GetFileName(entry.Path), Path = entry.Path, Size = entry.Size, Files = 1 });
-        }
+        var result = scan.Find(dir).Folders.Select(f => new Node { Name = System.IO.Path.GetFileName(f.Path), Path = f.Path, IsDir = true, Size = f.Size, Files = f.Files }).ToList();
+        result.AddRange(scan.FilesIn(dir).Select(f => new Node { Name = f.Name, Path = f.Path, Size = f.Size, Files = 1 }));
         return result;
     }
 
@@ -404,7 +302,7 @@ public sealed class SpaceWindow : OrbitWindow
             var drive = Drives.List().FirstOrDefault(x => x.Mount == mount);
             driveName.Text = drive != null ? $"{drive.Name} ({mount})" : mount;
             long used = d.TotalSize - d.TotalFreeSpace;
-            driveFree.Text = $"{Fmt.Size(used)} of {Fmt.Size(d.TotalSize)}";
+            driveFree.Text = string.Format(Loc.T("{0} of {1}"), Fmt.Size(used), Fmt.Size(d.TotalSize));
             driveTotal = d.TotalSize;
             driveUsed = used;
         }
@@ -420,13 +318,15 @@ public sealed class SpaceWindow : OrbitWindow
         if (sorted.Count <= MaxBubbles) return sorted;
         var shown = sorted.Take(MaxBubbles - 1).ToList();
         var rest = sorted.Skip(MaxBubbles - 1).ToList();
-        shown.Add(new Node { Name = "Other items", IsOther = true, Size = rest.Sum(r => r.Size), Files = rest.Sum(r => r.Files) });
+        shown.Add(new Node { Name = Loc.T("Other items"), IsOther = true, Size = rest.Sum(r => r.Size), Files = rest.Sum(r => r.Files) });
         return shown;
     }
 
     void Redraw()
     {
         bubbles.Children.Clear();
+        shown.Clear();
+        zoomHint.IsVisible = overviewBtn.IsVisible = false;
         double W = bubbles.Bounds.Width, H = bubbles.Bounds.Height;
         var vis = Visible();
         if (vis.Count == 0 || W < 50 || H < 50) return;
@@ -435,6 +335,7 @@ public sealed class SpaceWindow : OrbitWindow
         double aspect = Math.Clamp(W / H, 1, 3);
         // a gentler curve than √size keeps small items readable next to huge ones
         var radii = vis.Select(n => Math.Pow(n.Size, 0.4)).ToList();
+        for (int i = 1; i < radii.Count; i++) radii[i] = Math.Max(radii[i], radii[0] * 0.035); // big enough to hit
         double pad = radii.Max() * 0.06;
         var pos = new List<(double x, double y, double r)>();
         foreach (var r in radii)
@@ -457,85 +358,87 @@ public sealed class SpaceWindow : OrbitWindow
         }
         double minX = pos.Min(p => p.x - p.r), maxX = pos.Max(p => p.x + p.r);
         double minY = pos.Min(p => p.y - p.r), maxY = pos.Max(p => p.y + p.r);
-        const double margin = 16;
+        const double margin = 32; // room for the shadows
         double s = Math.Min((W - margin * 2) / (maxX - minX), (H - margin * 2) / (maxY - minY));
         double ox = (W - (maxX - minX) * s) / 2 - minX * s, oy = (H - (maxY - minY) * s) / 2 - minY * s;
-
-        var line = Themes.Brush("LineBrush");
-        var accent = Themes.ColorOf("AccentBrush");
-        var panel = Themes.ColorOf("PanelBg");
-        var sidebar = Themes.ColorOf("SidebarBg");
-        sidebar = Color.FromRgb(sidebar.R, sidebar.G, sidebar.B);
-        var muted = Themes.Brush("MutedBrush");
 
         for (int i = 0; i < vis.Count; i++)
         {
             var n = vis[i];
             var (x, y, r) = pos[i];
             double R = Math.Max(10, r * s), cx = ox + x * s, cy = oy + y * s;
-            var g = new Grid { Width = R * 2, Height = R * 2, Cursor = new Cursor(n.IsOther ? StandardCursorType.Arrow : StandardCursorType.Hand), Tag = n };
-            var fill = new RadialGradientBrush
-            {
-                GradientOrigin = new RelativePoint(0.5, 0.15, RelativeUnit.Relative), Center = new RelativePoint(0.5, 0.35, RelativeUnit.Relative),
-                RadiusX = new RelativeScalar(0.8, RelativeUnit.Relative), RadiusY = new RelativeScalar(0.8, RelativeUnit.Relative)
-            };
-            if (n.Selected)
-            {
-                fill.GradientStops.Add(new GradientStop(Themes.Mix(panel, accent, 0.15), 0));
-                fill.GradientStops.Add(new GradientStop(Themes.Mix(panel, accent, 0.55), 0.75));
-                fill.GradientStops.Add(new GradientStop(accent, 1));
-            }
-            else
-            {
-                fill.GradientStops.Add(new GradientStop(panel, 0));
-                fill.GradientStops.Add(new GradientStop(sidebar, 1));
-            }
-            g.Children.Add(new Ellipse { Fill = fill, Stroke = n.Selected ? new SolidColorBrush(accent) : line, StrokeThickness = n.Selected ? 2 : 1 });
-
-            var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = R * 1.55 };
-            double iconSize = Math.Min(56, R * 0.45);
-            if (n.IsOther)
-                content.Children.Add(new TextBlock { Text = "•••", FontSize = Math.Min(26, R * 0.3), Foreground = muted, HorizontalAlignment = HorizontalAlignment.Center });
-            else
-            {
-                n.Item ??= FileItem.TryFromPath(n.Path);
-                var img = new Image { Width = iconSize, Height = iconSize, HorizontalAlignment = HorizontalAlignment.Center };
-                if (n.Item != null) img.Bind(Image.SourceProperty, new Avalonia.Data.Binding(nameof(FileItem.LargeIcon)) { Source = n.Item });
-                content.Children.Add(img);
-            }
-            if (R > 44)
-                content.Children.Add(new TextBlock
-                {
-                    Text = n.Name, FontWeight = FontWeight.SemiBold, FontSize = Math.Clamp(R / 6.5, 11, 17), TextTrimming = TextTrimming.CharacterEllipsis,
-                    HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0)
-                });
-            if (R > 30)
-                content.Children.Add(new TextBlock
-                {
-                    Text = Fmt.Size(n.Size), FontSize = Math.Clamp(R / 8, 10.5, 15), Foreground = n.Selected ? Brushes.White : muted,
-                    HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0)
-                });
-            g.Children.Add(content);
-
-            if (n.Selected)
-            {
-                var badge = new Border
-                {
-                    Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = Brushes.White,
-                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new Thickness(R + R * 0.7071 - 13, R - R * 0.7071 - 13, 0, 0),
-                    Child = new TextBlock { Text = "", Classes = { "icon" }, FontSize = 13, Foreground = new SolidColorBrush(accent), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
-                };
-                g.Children.Add(badge);
-            }
-
+            n.Shade = Math.Pow(n.Size / (double)vis[0].Size, 0.3);
+            var g = new Grid { Cursor = new Cursor(n.IsOther ? StandardCursorType.Arrow : StandardCursorType.Hand), Tag = n, RenderTransformOrigin = RelativePoint.TopLeft };
             ToolTip.SetTip(g, n.IsOther
-                ? $"{n.Files:N0} smaller items · {Fmt.Size(n.Size)}"
-                : $"{n.Name}\n{Fmt.Size(n.Size)}" + (n.IsDir ? $" · {n.Files:N0} files\nDouble-click to look inside" : ""));
+                ? $"{n.Files:N0} {Loc.T("files")} · {Fmt.Size(n.Size)}"
+                : $"{n.Name}\n{Fmt.Size(n.Size)}" + (n.IsDir ? $" · {n.Files:N0} {Loc.T("files")}\n{Loc.T("Double-click to look inside, drag down to collect")}" : ""));
             g.PointerPressed += Bubble_PointerPressed;
-            Canvas.SetLeft(g, cx - R);
-            Canvas.SetTop(g, cy - R);
+            if (!n.IsOther && IsCollected(n.Path)) g.Opacity = 0.25; // it's down in the collection
             bubbles.Children.Add(g);
+            shown.Add(new Bubble { Node = n, X = cx, Y = cy, R = R, View = g });
+            Draw(shown[^1], R * zoom);
+        }
+        maxZoom = Math.Clamp(110 / shown.Min(b => b.R), 4, 16);
+        zoom = Math.Min(zoom, maxZoom);
+        zoomTarget = Math.Min(zoomTarget, maxZoom);
+        Place();
+    }
+
+    /// <summary>Draws a bubble for the size it has on screen: the more room, the more it tells.</summary>
+    void Draw(Bubble b, double R)
+    {
+        var n = b.Node;
+        b.DrawnR = R;
+        b.View.Width = b.View.Height = R * 2;
+        b.View.Children.Clear();
+        var g = new Grid();
+        b.View.Children.Add(g);
+        var accent = Themes.ColorOf("AccentBrush");
+        var muted = Themes.Brush("TextBrush");
+        g.Children.Add(Ball(n.Shade, R * 2, n.Selected, n.IsOther));
+        g.RenderTransformOrigin = RelativePoint.Center;
+        g.Transitions = new() { new Avalonia.Animation.TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(140), Easing = new Avalonia.Animation.Easings.CubicEaseOut() } };
+        if (!n.IsOther)
+        {
+            g.PointerEntered += (_, _) => g.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1.04)");
+            g.PointerExited += (_, _) => g.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)");
+        }
+
+        var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = R * 1.55 };
+        double iconSize = Math.Min(56, R * 0.45);
+        if (n.IsOther)
+            content.Children.Add(new TextBlock { Text = "•••", FontSize = Math.Min(26, R * 0.3), Foreground = muted, HorizontalAlignment = HorizontalAlignment.Center });
+        else
+        {
+            n.Item ??= FileItem.TryFromPath(n.Path);
+            var img = new Image { Width = iconSize, Height = iconSize, HorizontalAlignment = HorizontalAlignment.Center };
+            if (n.Item != null) img.Bind(Image.SourceProperty, new Avalonia.Data.Binding(nameof(FileItem.LargeIcon)) { Source = n.Item });
+            content.Children.Add(img);
+        }
+        if (R > 44)
+            content.Children.Add(new TextBlock
+            {
+                Text = n.Name, FontWeight = FontWeight.SemiBold, FontSize = Math.Clamp(R / 6.5, 11, 17), TextTrimming = TextTrimming.CharacterEllipsis,
+                HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0)
+            });
+        if (R > 30)
+            content.Children.Add(new TextBlock
+            {
+                Text = Fmt.Size(n.Size), FontSize = Math.Clamp(R / 8, 10.5, 15), Foreground = muted, Opacity = 0.8,
+                HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0)
+            });
+        g.Children.Add(content);
+
+        if (n.Selected)
+        {
+            var badge = new Border
+            {
+                Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(R + R * 0.7071 - 13, R - R * 0.7071 - 13, 0, 0),
+                Child = new TextBlock { Text = "", Classes = { "icon" }, FontSize = 13, Foreground = new SolidColorBrush(accent), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+            };
+            g.Children.Add(badge);
         }
     }
 
@@ -545,8 +448,9 @@ public sealed class SpaceWindow : OrbitWindow
     void Bubble_PointerPressed(object sender, PointerPressedEventArgs e)
     {
         if (deleting || ((Control)sender).Tag is not Node n || n.IsOther) return;
-        e.Handled = true;
         var pt = e.GetCurrentPoint(this);
+        if (pt.Properties.IsMiddleButtonPressed) return; // moves the view
+        e.Handled = true;
         if (pt.Properties.IsRightButtonPressed)
         {
             var menu = new ContextMenu();
@@ -556,8 +460,9 @@ public sealed class SpaceWindow : OrbitWindow
                 mi.Click += (_, _) => a();
                 menu.Items.Add(mi);
             }
-            if (n.IsDir) Add("Look inside", "", () => { root = n.Path; Scan(); });
+            if (n.IsDir) Add(Loc.T("Look inside"), "", () => { root = n.Path; Scan(); });
             Add(Loc.T("Show in Orbit"), "", () => { main.Activate(); main.ShowInOrbit(n.Path); });
+            if (!IsCollected(n.Path)) Add(Loc.T("Collect for deletion"), "\ue74d", () => Collect(n));
             menu.Open((Control)sender);
             return;
         }
@@ -567,6 +472,14 @@ public sealed class SpaceWindow : OrbitWindow
             if (n.IsDir && !scanning) { root = n.Path; Scan(); }
             return;
         }
+        // a click selects when the button goes up again, otherwise the bubble is being dragged
+        pressed = n;
+        pressedAt = e.GetPosition(dragLayer);
+        e.Pointer.Capture(bubbles); // (not the bubble itself: it's drawn anew when the window changes)
+    }
+
+    void Select(Node n)
+    {
         // one highlighted bubble at a time
         bool was = n.Selected;
         foreach (var o in nodes) o.Selected = false;
@@ -583,16 +496,17 @@ public sealed class SpaceWindow : OrbitWindow
         if (sel.Count == 1)
         {
             selTitle.Text = sel[0].Name;
-            selSub.Text = Fmt.Size(size) + (all > 0 ? $" · {size * 100.0 / all:0.#}% of this folder" : "");
+            selSub.Text = Fmt.Size(size) + (all > 0 ? $" · {size * 100.0 / all:0.#}% {Loc.T("of this folder")}" : "");
         }
         else
         {
             selTitle.Text = Loc.T("Click a bubble");
-            selSub.Text = $"{nodes.Count:N0} items" + (totalFiles > 0 ? $" · {totalFiles:N0} files" : "");
+            selSub.Text = $"{nodes.Count:N0} {Loc.T("items")}" + (totalFiles > 0 ? $" · {totalFiles:N0} {Loc.T("files")}" : "");
         }
         showBtn.IsEnabled = sel.Count == 1 && !sel[0].IsOther && !deleting;
         deleteBtn.IsVisible = sel.Count == 1 && !sel[0].IsOther;
         deleteBtn.IsEnabled = !deleting;
+        ShowCollection();
 
         double w = driveBar.Bounds.Width > 0 ? driveBar.Bounds.Width : 384;
         if (driveTotal > 0)
@@ -623,9 +537,7 @@ public sealed class SpaceWindow : OrbitWindow
         FileOps.Delete(new[] { selected.Path }, true, this, () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (ct.IsCancellationRequested) return;
-            deleting = false;
-            scannedDirectories.Clear();
-            Scan();
+            AfterDeleting();
         }));
     }
 

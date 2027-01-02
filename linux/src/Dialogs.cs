@@ -16,7 +16,7 @@ public static class Dialog
 {
     /// <summary>Shows the dialog and returns the index of the pressed button (-1 when closed), and the check box state.</summary>
     public static async Task<(int Choice, bool Checked)> Show(Window owner, string title, string message, string[] buttons,
-        int primary = 0, bool warning = false, string checkText = null, int cancel = -1)
+        int primary = 0, bool warning = false, string checkText = null, int cancel = -1, int danger = -1)
     {
         int result = -1;
         var w = new OrbitWindow { Width = 470, SizeToContent = SizeToContent.Height, CanResize = false, Title = title, ShowInTaskbar = owner == null };
@@ -43,6 +43,7 @@ public static class Dialog
             int idx = i;
             var b = new Button { Content = buttons[i], Classes = { "dlg" } };
             if (i == primary) b.Classes.Add("primary");
+            if (i == danger) b.Foreground = new SolidColorBrush(Color.Parse("#E5484D"));
             b.Click += (_, _) => { result = idx; w.Close(); };
             row.Children.Add(b);
             if (i == primary) w.Opened += (_, _) => b.Focus();
