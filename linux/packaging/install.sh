@@ -21,6 +21,7 @@ command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q "${icons
 if [ "${1:-}" != "--default" ]; then
   "$dest/orbit" --portal-conf update || true # replaces the portal configuration of earlier versions, if it is there
 else
+  mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}" # xdg-mime can't create it on a new account
   xdg-mime default orbit-file-manager.desktop inode/directory && echo "Orbit is now the default app for folders."
   # File dialogs of portal-using apps (browsers etc.) are answered by Orbit instead of the desktop's dialog.
   data="${XDG_DATA_HOME:-$HOME/.local/share}"
