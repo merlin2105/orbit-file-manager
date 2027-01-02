@@ -80,6 +80,8 @@ public sealed class AppSettings
     public List<SavedSearch> SavedSearches { get; set; }
     /// <summary>Saved tab-session workspaces shown in the sidebar and Command Palette.</summary>
     public List<WorkspaceEntry> Workspaces { get; set; } = new();
+    /// <summary>Themes the user made in the theme editor or imported.</summary>
+    public List<ThemeDef> CustomThemes { get; set; } = new();
     /// <summary>Order of the Places entries after a drag &amp; drop (place:&lt;path&gt;, pin:&lt;path&gt;, trash).</summary>
     public List<string> PlacesOrder { get; set; } = new();
     public Dictionary<string, string> Keymap { get; set; } = new();
@@ -167,7 +169,7 @@ public sealed class AppSettings
     /// <summary>Set when the settings couldn't be read at startup: where the unreadable file was kept.</summary>
     public static string LoadProblem;
 
-    void Normalize()
+    internal void Normalize()
     {
         Bookmarks ??= new();
         Recent ??= new();
@@ -239,7 +241,11 @@ public sealed class AppSettings
         Servers.RemoveAll(s => s == null || string.IsNullOrWhiteSpace(s.Host));
         // Older versions could save an SSH server (port 22) as SMB, which can never connect — it's SFTP.
         foreach (var s in Servers) if (s.Protocol == "smb" && s.Port == 22) s.Protocol = "sftp";
-        Theme = Orbit.Themes.Find(Theme).Name;
+        var themes = new List<ThemeDef>();
+        foreach (var t in CustomThemes ?? new())
+            if (Orbit.Themes.Clean(t) is { } ok && !Orbit.Themes.IsBuiltIn(ok.Name) && !themes.Exists(x => string.Equals(x.Name, ok.Name, StringComparison.OrdinalIgnoreCase))) themes.Add(ok);
+        CustomThemes = themes;
+        Theme = (themes.Find(x => string.Equals(x.Name, Theme, StringComparison.OrdinalIgnoreCase)) ?? Orbit.Themes.Find(Theme)).Name;
         Transparency = Math.Clamp(Transparency, 5, 90);
         RecentAddedMinutes = Math.Clamp(RecentAddedMinutes, 1, 1440);
         if (Orbit.IconPack.Find(IconPack) == null) IconPack = Orbit.IconPack.Merlin;

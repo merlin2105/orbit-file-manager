@@ -166,6 +166,29 @@ public partial class MainWindow
     }
 
     internal void SetTheme(string name) => ApplyTheme(name, S.Translucent);
+
+    ThemeEditor themeEditor;
+
+    internal void OpenThemeEditor(string name)
+    {
+        if (themeEditor is { } open)
+        {
+            if (!open.Dirty && open.EditedName != name) open.Close();
+            else { open.Activate(); return; }
+        }
+        themeEditor = new ThemeEditor(this, Themes.Find(name));
+        themeEditor.Closed += (s, _) => { if (ReferenceEquals(themeEditor, s)) themeEditor = null; };
+        themeEditor.Show(this);
+    }
+
+    /// <summary>Deletes an own theme. When it's in use, the theme it was made from takes over.</summary>
+    internal void DeleteTheme(ThemeDef t)
+    {
+        if (themeEditor?.EditedName == t.Name) themeEditor.Discard();
+        S.CustomThemes.RemoveAll(x => x.Name == t.Name);
+        if (S.Theme == t.Name) SetTheme(t.Description); // (Find falls back to the default theme)
+        else SaveSoon();
+    }
     internal void SetTranslucent(bool on) => ApplyTheme(S.Theme, on);
 
     /// <summary>Sidebar text/row metrics live in the app resources so the Button.side style and the template pick them up.</summary>

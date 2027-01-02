@@ -17,9 +17,13 @@ public sealed record ThemeDef(
     string Base, string Mantle, string Crust,
     string Surface0, string Surface1, string Surface2,
     string Text, string Subtext, string Accent, string Lavender,
-    string AccentMid = null, string AccentEnd = null);
+    string AccentMid = null, string AccentEnd = null)
+{
+    /// <summary>Single tokens with a colour of their own instead of the derived one (only in the user's own themes).</summary>
+    public Dictionary<string, string> Areas { get; init; }
+}
 
-public static class Themes
+public static partial class Themes
 {
     public static readonly (string Title, ThemeDef[] Items)[] Groups =
     {
@@ -71,22 +75,22 @@ public static class Themes
     };
 
     /// <summary>Every fixed theme. The wallpaper theme is built on demand (<see cref="WallpaperTheme"/>).</summary>
-    public static readonly ThemeDef[] All = Groups.SelectMany(g => g.Items).ToArray();
+    public static readonly ThemeDef[] BuiltIn = Groups.SelectMany(g => g.Items).ToArray();
 
     public const string WallpaperName = "System / Wallpaper";
-    public static ThemeDef Current { get; private set; } = All[0];
+    public static ThemeDef Current { get; private set; } = BuiltIn[0];
     public static event Action Changed;
 
     public static ThemeDef Find(string name) =>
+        Draft != null && string.Equals(name, Draft.Name, StringComparison.OrdinalIgnoreCase) ? Draft :
         string.Equals(name, WallpaperName, StringComparison.OrdinalIgnoreCase) ? WallpaperTheme.Build() :
-        All.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)) ?? All[0];
+        All.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)) ?? BuiltIn[0];
 
     public static Color C(string hex) => Color.Parse(hex);
 
-    public static void Apply(string name, int transparency)
+    /// <summary>The colour of every token. Where the theme has a gradient, its first colour.</summary>
+    public static Dictionary<string, Color> Tokens(ThemeDef t, int transparency = 0)
     {
-        var t = Find(name);
-        Current = t;
         Color baseC = C(t.Base), mantle = C(t.Mantle), crust = C(t.Crust), s0 = C(t.Surface0), s1 = C(t.Surface1),
               s2 = C(t.Surface2), text = C(t.Text), sub = C(t.Subtext), accent = C(t.Accent), lav = C(t.Lavender);
 
@@ -122,24 +126,37 @@ public static class Themes
             ["DropzoneBg"] = Mix(mantle, baseC, 0.5),
             ["FaintBrush"] = s2,
             ["ToastBg"] = t.IsLight ? Mix(baseC, s0, 0.5) : s0,
+            ["AccentGradientBrush"] = accent,
         };
+        if (t.AccentMid != null && t.AccentEnd != null)
+        {
+            tokens["SectionBrush"] = accent;
+            tokens["SelBorderBrush"] = WithA(accent, 0xD8);
+            tokens["HoverBorderBrush"] = WithA(accent, 0x58);
+        }
+        if (t.Areas != null)
+            foreach (var (key, hex) in t.Areas)
+                if (tokens.TryGetValue(key, out var derived)) tokens[key] = WithA(C(hex), derived.A);
+        return tokens;
+    }
 
+    public static void Apply(string name, int transparency)
+    {
+        var t = Find(name);
+        Current = t;
+        var tokens = Tokens(t, transparency);
         var app = Application.Current;
         if (app == null) return;
         var res = app.Resources;
-        foreach (var kv in tokens) res[kv.Key] = new SolidColorBrush(kv.Value);
-        if (t.AccentMid != null && t.AccentEnd != null)
+        foreach (var (key, color) in tokens)
         {
-            var grad = Gradient(C(t.Accent), C(t.AccentMid), C(t.AccentEnd));
-            res["AccentGradientBrush"] = grad;
-            res["SectionBrush"] = grad;
-            res["SelBorderBrush"] = Gradient(WithA(C(t.Accent), 0xD8), WithA(C(t.AccentMid), 0xD8), WithA(C(t.AccentEnd), 0xD8));
-            res["HoverBorderBrush"] = Gradient(WithA(C(t.Accent), 0x58), WithA(C(t.AccentMid), 0x58), WithA(C(t.AccentEnd), 0x58));
+            if (t.AccentMid != null && t.AccentEnd != null && t.Areas?.ContainsKey(key) != true
+                && key is ("AccentGradientBrush" or "SectionBrush" or "SelBorderBrush" or "HoverBorderBrush"))
+                res[key] = Gradient(color, WithA(C(t.AccentMid), color.A), WithA(C(t.AccentEnd), color.A));
+            else if (!(res.TryGetValue(key, out var old) && old is SolidColorBrush b && b.Color == color)) // only what changed, so dragging a slider stays smooth
+                res[key] = new SolidColorBrush(color);
         }
-        else
-        {
-            res["AccentGradientBrush"] = new SolidColorBrush(accent);
-        }
+        var accent = tokens["AccentBrush"];
         // Fluent's own controls (sliders, text selection, progress) pick up the theme's accent too
         res["SystemAccentColor"] = accent;
         res["SystemAccentColorLight1"] = Mix(accent, Colors.White, 0.15);

@@ -170,10 +170,10 @@ public static class WallpaperTheme
     }
 
     // ---------- colour helpers ----------
-    static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+    internal static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
     static Color Mix(Color a, Color b, double t) => Themes.Mix(a, b, t);
 
-    static double Luminance(Color c)
+    internal static double Luminance(Color c)
     {
         static double L(byte v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
         return 0.2126 * L(c.R) + 0.7152 * L(c.G) + 0.0722 * L(c.B);

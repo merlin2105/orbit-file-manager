@@ -154,12 +154,21 @@ public sealed class SettingsWindow : OrbitWindow
             default: navAppearance.IsChecked = true; break;
         }
         Themes.Changed += OnThemeChanged;
-        Closed += (_, _) => Themes.Changed -= OnThemeChanged;
+        Closed += (_, _) => { Themes.Changed -= OnThemeChanged; cardsTimer?.Stop(); };
         AddHandler(KeyDownEvent, Settings_PreviewKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         ready = true;
     }
 
-    void OnThemeChanged() => Dispatcher.UIThread.Post(BuildThemeCards);
+    DispatcherTimer cardsTimer;
+
+    void OnThemeChanged()
+    {
+        if (Themes.Draft == null) { Dispatcher.UIThread.Post(BuildThemeCards); return; }
+        // the theme editor changes colours many times a second
+        cardsTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(400), DispatcherPriority.Background, (_, _) => { cardsTimer.Stop(); BuildThemeCards(); });
+        cardsTimer.Stop();
+        cardsTimer.Start();
+    }
 
     /// <summary>Shows the page of the nav item that was just checked. (The previous item is still checked at this
     /// moment — the radio group unchecks it afterwards — so pages are chosen from the new item, not from every item's state.)</summary>
@@ -260,8 +269,11 @@ public sealed class SettingsWindow : OrbitWindow
         foreach (var (title, items) in Themes.Groups) { entries.Add(title); entries.AddRange(items); }
         entries.Add("Dynamic");
         entries.Add(WallpaperTheme.Build());
+        entries.Add(OwnThemesHead());
+        entries.AddRange(S.CustomThemes);
         foreach (var entry in entries)
         {
+            if (entry is Control row) { themeCards.Children.Add(row); continue; }
             if (entry is string heading)
             {
                 var h = new TextBlock { Text = heading, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Margin = new Thickness(2, themeCards.Children.Count == 0 ? 0 : 6, 0, 8), Classes = { "wide" } }.Brush(TextBlock.ForegroundProperty, "SectionBrush");
@@ -270,40 +282,8 @@ public sealed class SettingsWindow : OrbitWindow
             }
             var t = (ThemeDef)entry;
             bool selected = Themes.Current.Name == t.Name;
-            IBrush B(string hex) => new SolidColorBrush(Color.Parse(hex));
-
-            // miniature of the app in this theme
-            var preview = new Grid { Width = 150, Height = 84, ClipToBounds = true, ColumnDefinitions = new ColumnDefinitions("38,*") };
-            var side = new StackPanel { Background = B(t.Mantle) };
-            side.Children.Add(new Border { Height = 6, Width = 22, CornerRadius = new CornerRadius(3), Background = B(t.Accent), Margin = new Thickness(0, 10, 0, 6) });
-            for (int i = 0; i < 4; i++)
-                side.Children.Add(new Border { Height = 4, Width = 22, CornerRadius = new CornerRadius(2), Background = B(t.Surface1), Margin = new Thickness(0, 0, 0, 6) });
-            preview.Children.Add(side);
-            var body = new Canvas { Background = B(t.Base) };
-            Grid.SetColumn(body, 1);
-            var tab = new Border { Width = 34, Height = 2, Background = B(t.Accent) };
-            Canvas.SetLeft(tab, 8); Canvas.SetTop(tab, 12);
-            body.Children.Add(tab);
-            for (int i = 0; i < 3; i++)
-            {
-                var tile = new Border
-                {
-                    Width = 30, Height = 28, CornerRadius = new CornerRadius(5),
-                    Background = B(i == 1 ? t.Surface0 : t.Base),
-                    BorderBrush = i == 1 ? B(t.Lavender) : B(t.Surface0),
-                    BorderThickness = new Thickness(1),
-                    Child = new Border { Width = 14, Height = 10, CornerRadius = new CornerRadius(2), Background = B("#F9E2AF"), Margin = new Thickness(0, 4, 0, 0), VerticalAlignment = VerticalAlignment.Top }
-                };
-                Canvas.SetLeft(tile, 8 + i * 36); Canvas.SetTop(tile, 26);
-                body.Children.Add(tile);
-            }
-            var line = new Border { Width = 70, Height = 4, CornerRadius = new CornerRadius(2), Background = B(t.Subtext), Opacity = 0.5 };
-            Canvas.SetLeft(line, 8); Canvas.SetTop(line, 66);
-            body.Children.Add(line);
-            preview.Children.Add(body);
-
             var stack = new StackPanel();
-            stack.Children.Add(new Border { CornerRadius = new CornerRadius(7), ClipToBounds = true, Child = new Viewbox { Stretch = Stretch.Uniform, Child = preview }, Margin = new Thickness(0, 0, 0, 8) });
+            stack.Children.Add(new Border { CornerRadius = new CornerRadius(7), ClipToBounds = true, Margin = new Thickness(0, 0, 0, 8), Child = new Panel { Children = { new Viewbox { Stretch = Stretch.Uniform, Child = ThemeEditor.Preview(t) }, ThemeButtons(t) } } });
             var nameRow = new DockPanel();
             if (selected)
             {
@@ -313,7 +293,7 @@ public sealed class SettingsWindow : OrbitWindow
             }
             nameRow.Children.Add(new TextBlock { Text = t.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
             stack.Children.Add(nameRow);
-            stack.Children.Add(Ui.Sub(t.Description));
+            stack.Children.Add(Ui.Sub(Themes.Describe(t)));
 
             var card = new Border
             {
@@ -325,6 +305,82 @@ public sealed class SettingsWindow : OrbitWindow
             card.PointerReleased += (s, e) => { if (e.InitialPressMouseButton == MouseButton.Left) main.SetTheme((string)((Control)s!).Tag); };
             themeCards.Children.Add(card);
         }
+    }
+
+    /// <summary>The pencil on every theme; own themes can also be exported and deleted.</summary>
+    Control ThemeButtons(ThemeDef t)
+    {
+        var bar = new StackPanel { Orientation = Orientation.Horizontal };
+        void Add(string glyph, string tip, Action click)
+        {
+            var b = Ui.Icon(glyph, 12, Loc.T(tip));
+            (b.Width, b.Height, b.Padding) = (26, 24, new Thickness(0));
+            Avalonia.Automation.AutomationProperties.SetName(b, Loc.T(tip) + ": " + t.Name);
+            b.Click += (_, _) => click();
+            bar.Children.Add(b);
+        }
+        Add("\ue70f", "Edit theme", () => main.OpenThemeEditor(t.Name));
+        if (Themes.FindCustom(t.Name) != null)
+        {
+            Add("\ue72d", "Export theme", () => _ = ExportTheme(t));
+            Add("\ue74d", "Delete theme", () => _ = DeleteTheme(t));
+        }
+        return new Border { Child = bar, CornerRadius = new CornerRadius(6), Margin = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top }.Brush(Border.BackgroundProperty, "PanelBg");
+    }
+
+    Control OwnThemesHead()
+    {
+        var import = Ui.Dlg(Loc.T("Import theme…"));
+        import.Click += (_, _) => _ = ImportThemes();
+        import.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(import, Dock.Right);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock { Text = Loc.T("Own themes"), FontSize = 12.5, FontWeight = FontWeight.SemiBold }.Brush(TextBlock.ForegroundProperty, "SectionBrush"));
+        if (S.CustomThemes.Count == 0) text.Children.Add(Ui.Sub(Loc.T("Click the pencil on a theme to make your own version of it."), new Thickness(0, 2, 10, 0)));
+        return new DockPanel { Classes = { "wide" }, Margin = new Thickness(2, 6, 0, 10), Children = { import, text } };
+    }
+
+    static readonly FilePickerFileType ThemeFiles = new("Orbit theme") { Patterns = new[] { "*.json" } };
+
+    async System.Threading.Tasks.Task ExportTheme(ThemeDef t)
+    {
+        try
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            { Title = Loc.T("Export theme"), SuggestedFileName = t.Name.Replace('/', '-').TrimStart('.') + ".orbit-theme.json", DefaultExtension = "json", FileTypeChoices = new[] { ThemeFiles } });
+            if (file == null) return;
+            await using var stream = await file.OpenWriteAsync();
+            if (stream.CanSeek) stream.SetLength(0);
+            await Themes.ExportAsync(t, stream);
+        }
+        catch (Exception ex) { await Dialog.Info(this, Loc.T("Export theme"), ex.Message, warning: true); }
+    }
+
+    async System.Threading.Tasks.Task ImportThemes()
+    {
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = Loc.T("Import theme"), AllowMultiple = true, FileTypeFilter = new[] { ThemeFiles } });
+            foreach (var file in files)
+            {
+                try
+                {
+                    await using var stream = await file.OpenReadAsync();
+                    await Themes.ImportAsync(stream);
+                }
+                catch (Exception ex) { await Dialog.Info(this, Loc.T("Import theme"), file.Name + "\n\n" + ex.Message, warning: true); }
+            }
+        }
+        catch (Exception ex) { await Dialog.Info(this, Loc.T("Import theme"), ex.Message, warning: true); }
+        main.SaveSettingsSoon();
+        BuildThemeCards();
+    }
+
+    async System.Threading.Tasks.Task DeleteTheme(ThemeDef t)
+    {
+        if (!await Dialog.Ask(this, Loc.T("Delete theme"), string.Format(Loc.T("Delete your theme “{0}”? This can't be undone."), t.Name), Loc.T("Delete"), Loc.T("Cancel"), warning: true, yesIsDefault: false)) return;
+        main.DeleteTheme(t);
+        BuildThemeCards();
     }
 
     // =====================================================================

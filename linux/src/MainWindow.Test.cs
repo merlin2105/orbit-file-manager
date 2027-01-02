@@ -316,6 +316,10 @@ public partial class MainWindow
                     case "toast": Toast(arg); break;
                     case "safetytest": await RunSafetyTest(arg, Log); break;
                     case "speedtest": await RunSpeedTest(arg, Log); break;
+                    case "themetest": await RunThemeTest(arg, Log); break;
+                    case "edittheme": OpenThemeEditor(arg); break;
+                    case "editcolor": var ec = arg.Split('='); if (ec.Length > 1) themeEditor.Set(ec[0], ec[1]); else themeEditor.OpenPicker(arg); break;
+                    case "savetheme": themeEditor.SaveAs(arg); break;
                     case "filestest": await RunFilesTest(arg, Log); break;
                     case "viewstest": await RunViewsTest(arg, Log); break;
                     case "indextest": await RunIndexTest(arg, Log); break;

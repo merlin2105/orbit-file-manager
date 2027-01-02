@@ -233,7 +233,7 @@ public partial class MainWindow
         foreach (var t in Themes.All)
         {
             var tName = t.Name;
-            Add(gTheme, $"{Loc.T("Theme")}: {tName}", t.Description, "\ue790", "", () => SetTheme(tName), string.Equals(S.Theme, tName, StringComparison.OrdinalIgnoreCase));
+            Add(gTheme, $"{Loc.T("Theme")}: {tName}", Themes.Describe(t), "\ue790", "", () => SetTheme(tName), string.Equals(S.Theme, tName, StringComparison.OrdinalIgnoreCase));
         }
 
         // Icon packs
