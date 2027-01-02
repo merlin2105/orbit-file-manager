@@ -68,7 +68,8 @@ public sealed class DetailsColumns : ObservableObject
 /// <summary>Four layouts over the same folder: Grid, Details, Miller Columns and Tree.</summary>
 public partial class MainWindow
 {
-    public static readonly (string Id, string Label, string Glyph)[] ViewModes =
+    static (string Id, string Label, string Glyph)[] viewModes;
+    public static (string Id, string Label, string Glyph)[] ViewModes => viewModes ??= new (string Id, string Label, string Glyph)[]
     {
         ("grid", Loc.T("Grid"), ""), ("details", Loc.T("Details"), ""), ("columns", Loc.T("Columns"), ""), ("tree", Loc.T("Tree"), ""),
     };
@@ -87,7 +88,7 @@ public partial class MainWindow
         ColumnsHost.IsVisible = m == "columns";
         ViewBtn.Content = ViewGlyph(m);
         ApplyZoomVisibility();
-        ToolTip.SetTip(ViewBtn, $"View: {ViewModes.First(v => v.Id == m).Label} — click to switch");
+        ToolTip.SetTip(ViewBtn, string.Format(Loc.T("View: {0} — click to switch"), ViewModes.First(v => v.Id == m).Label));
     }
 
     /// <summary>Points the visible list at the current folder.</summary>
@@ -139,11 +140,11 @@ public partial class MainWindow
     }
 
     /// <summary>Children of any folder (local, SFTP or archive), filtered and sorted like the main view.</summary>
-    List<FileItem> LoadChildrenSorted(string path)
+    List<FileItem> LoadChildrenSorted(string path, bool throwErrors = false)
     {
         List<FileItem> list;
         try { list = Archives.IsArc(path) ? Archives.List(path) : IsRemote(path) ? Sftp.List(path) : Enumerate(path); }
-        catch { return new List<FileItem>(); }
+        catch when (!throwErrors) { return new List<FileItem>(); }
         bool hidden = S.ShowHidden;
         list = list.Where(f => hidden || !f.IsHidden).ToList();
         list.Sort(new ItemComparer(S.SortBy, S.SortDesc));
@@ -289,7 +290,7 @@ public partial class MainWindow
 
     void ScheduleTreeRebuild()
     {
-        treeDebounce ??= new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => { treeDebounce.Stop(); RebuildTree(); });
+        treeDebounce ??= new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) => { if (Renaming) return; treeDebounce.Stop(); RebuildTree(); });
         treeDebounce.Stop();
         treeDebounce.Start();
     }
@@ -304,13 +305,34 @@ public partial class MainWindow
             treeCache.Clear();
             StopTreeWatchers();
         }
-        var keep = new HashSet<string>(TreeList.SelectedItems.Cast<FileItem>().Select(f => f.FullPath), StringComparer.Ordinal);
         var rows = new List<FileItem>();
         foreach (var f in Sorted(items.Where(FilterItem), allowCollapse: false))
             if (!f.IsGroupHeader) AddTreeRow(rows, f, 0);
-        treeRows = new ObservableCollection<FileItem>(rows);
-        TreeList.ItemsSource = treeRows;
-        foreach (var r in rows) if (keep.Contains(r.FullPath)) TreeList.SelectedItems.Add(r);
+        Refill(TreeList, () =>
+        {
+            treeRows = new ObservableCollection<FileItem>(rows);
+            TreeList.ItemsSource = treeRows;
+        });
+    }
+
+    int treeReload;
+
+    /// <summary>Reads the open subfolders again: after F5, a new sort order or showing hidden items.</summary>
+    async void ReloadTreeChildren()
+    {
+        int ver = ++treeReload;
+        if (S.ViewMode != "tree") { treeCache.Clear(); return; }
+        var root = treeRoot;
+        var open = treeExpanded.ToList();
+        var lists = await Task.Run(() => open.ConvertAll(p => LoadChildrenSorted(p)));
+        if (ver != treeReload || !Same(root, treeRoot)) return;
+        treeCache.Clear();
+        for (int i = 0; i < open.Count; i++)
+        {
+            foreach (var f in lists[i]) ApplyTags(f);
+            treeCache[open[i]] = lists[i];
+        }
+        ScheduleTreeRebuild();
     }
 
     void AddTreeRow(List<FileItem> rows, FileItem f, int depth)
@@ -325,10 +347,10 @@ public partial class MainWindow
     List<FileItem> TreeChildren(string path)
     {
         if (treeCache.TryGetValue(path, out var cached)) return cached;
+        WatchTreeFolder(path);
         var list = LoadChildrenSorted(path);
         foreach (var f in list) ApplyTags(f);
         treeCache[path] = list;
-        WatchTreeFolder(path);
         return list;
     }
 
@@ -359,10 +381,10 @@ public partial class MainWindow
         var path = f.FullPath;
         if (!treeCache.ContainsKey(path))
         {
+            WatchTreeFolder(path);
             var loaded = await Task.Run(() => LoadChildrenSorted(path));
             foreach (var c in loaded) ApplyTags(c);
             treeCache[path] = loaded;
-            WatchTreeFolder(path);
         }
         i = treeRows.IndexOf(f);
         if (i < 0 || f.IsExpanded) return;

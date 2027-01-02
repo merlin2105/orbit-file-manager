@@ -34,7 +34,7 @@ static class PortalBackend
             conn.AddMethodHandler(new PortalRequestHandler());
             var ok = conn.TryRequestNameAsync(BusName, RequestNameOptions.ReplaceExisting).GetAwaiter().GetResult();
             if (!ok) return 1;
-            Thread.Sleep(Timeout.Infinite);
+            conn.DisconnectedAsync().GetAwaiter().GetResult(); // serves until the session bus goes away, then ends with it
             return 0;
         }
         catch (Exception ex)

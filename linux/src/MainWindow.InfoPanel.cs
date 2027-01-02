@@ -209,8 +209,20 @@ public partial class MainWindow
         InfoRows.Children.Add(grid);
     }
 
+    (string path, DateTime modified, long size)? infoKey;
+    string infoPath;
+    bool infoBusy, infoChanged;
+
     void UpdateInfoPanel()
     {
+        var sel = infoOpen ? Selected() : new List<FileItem>();
+        (string path, DateTime modified, long size)? key = sel.Count == 1 ? (sel[0].FullPath, sel[0].Modified, sel[0].Size) : null;
+        // a refresh of the list must not start reading the same item over and over
+        if (key != null && infoBusy && key.Value.path == infoPath) { infoChanged |= key != infoKey; return; }
+        if (key != null && key == infoKey) return;
+        infoKey = key;
+        infoPath = key?.path;
+        infoBusy = infoChanged = false;
         infoCts?.Cancel();
         InfoCadView.SetMesh(null);
         InfoCadView.IsVisible = false;
@@ -221,7 +233,6 @@ public partial class MainWindow
         InfoImage.Source = null;
         InfoHint.IsVisible = false;
         InfoHint.Text = "";
-        var sel = Selected();
         if (sel.Count == 0)
         {
             InfoName.Text = Loc.T("Nothing selected");
@@ -251,7 +262,16 @@ public partial class MainWindow
             if (!string.IsNullOrEmpty(parent)) AddInfoRow(Loc.T("Location"), parent);
         }
         catch { }
-        _ = LoadInfoDetails(it, cts.Token);
+        _ = Load();
+
+        async Task Load()
+        {
+            infoBusy = true;
+            await LoadInfoDetails(it, cts.Token);
+            if (!ReferenceEquals(infoCts, cts) || cts.IsCancellationRequested) return;
+            infoBusy = false;
+            if (infoChanged) UpdateInfoPanel();
+        }
     }
 
     async Task LoadInfoDetails(FileItem f, CancellationToken ct)
@@ -403,7 +423,7 @@ public partial class MainWindow
                 ? IconService.RunBytes(magic, new[]
                 {
                     "identify", "-format",
-                    "%[EXIF:Make]|%[EXIF:Model]|%[EXIF:DateTimeOriginal]|%[EXIF:FNumber]|%[EXIF:ExposureTime]|%[EXIF:ISOSpeedRatings]|%[EXIF:FocalLength]",
+                    "%[EXIF:Make]|%[EXIF:Model]|%[EXIF:DateTimeOriginal]|%[EXIF:FNumber]|%[EXIF:ExposureTime]|%[EXIF:ISOSpeedRatings]|%[EXIF:FocalLength]|%[EXIF:PhotographicSensitivity]",
                     path + "[0]"
                 }, 5000)
                 : null;
@@ -424,13 +444,21 @@ public partial class MainWindow
             yield return (Loc.T("Taken"), taken);
         }
         var lens = new List<string>();
-        var focal = P(6);
-        if (focal.Length > 0) lens.Add(focal + " mm");
-        var fnum = P(3);
-        if (fnum.Length > 0) lens.Add("f/" + fnum);
-        var exp = P(4);
-        if (exp.Length > 0) lens.Add(exp.Contains('/') ? exp + " s" : exp + " s");
-        var iso = P(5);
+        // stored as fractions (28/10, 10/1250)
+        static double Value(string s)
+        {
+            var f = s.Split('/');
+            if (!double.TryParse(f[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var n)) return 0;
+            return f.Length < 2 ? n : double.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && d != 0 ? n / d : 0;
+        }
+        static string Short(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
+        var focal = Value(P(6));
+        if (focal > 0) lens.Add(Short(focal) + " mm");
+        var fnum = Value(P(3));
+        if (fnum > 0) lens.Add("f/" + Short(fnum));
+        var exp = Value(P(4));
+        if (exp > 0) lens.Add(exp < 0.3 ? $"1/{Math.Round(1 / exp)} s" : Short(exp) + " s");
+        var iso = P(5).Length > 0 ? P(5) : P(7); // ImageMagick 7 uses the tag's newer name
         if (iso.Length > 0) lens.Add("ISO " + iso);
         if (lens.Count > 0) yield return (Loc.T("Exposure"), string.Join("  ·  ", lens));
     }

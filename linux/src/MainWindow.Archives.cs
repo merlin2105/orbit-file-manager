@@ -13,7 +13,7 @@ namespace Orbit;
 /// <summary>Archive browsing (open ZIP/RAR/7z/TAR like folders), extraction, compression and disk-image mounting.</summary>
 public partial class MainWindow
 {
-    static readonly string ReadOnlyArchive = Loc.T("Archives are read-only here. Extract first to change their contents.");
+    static string ReadOnlyArchive => Loc.T("Archives are read-only here. Extract first to change their contents.");
 
     static string ArchiveError(Exception ex) => ex switch
     {
@@ -99,12 +99,21 @@ public partial class MainWindow
         try
         {
             var (archive, _) = Archives.Parse(sel[0].FullPath);
-            var made = await Task.Run(() => Archives.Extract(archive, sel.Select(f => Archives.Parse(f.FullPath).inner), destDir));
+            var refused = new List<string>();
+            var made = await Task.Run(() => Archives.Extract(archive, sel.Select(f => Archives.Parse(f.FullPath).inner), destDir, FileOps.ConflictAsker(this), refused));
             activity.Finish(Loc.T("Completed"));
             Toast($"Extracted to {Display(destDir)}");
             Navigate(destDir, made.FirstOrDefault());
+            ReportRefused(refused);
         }
+        catch (OperationCanceledException) { activity.Finish(Loc.T("Cancelled"), cancelled: true); }
         catch (Exception ex) { var msg = ArchiveError(ex); activity.Finish(Loc.T("Failed"), msg, isError: true); Toast(msg); }
+    }
+
+    void ReportRefused(List<string> refused)
+    {
+        if (refused.Count > 0)
+            _ = Dialog.Info(this, Loc.T("Extract"), Loc.T("These items weren't extracted because they point outside the destination folder or to something missing in the archive:") + "\n\n" + string.Join("\n", refused.Take(10).Select(x => "• " + x)) + (refused.Count > 10 ? "\n…" : ""), warning: true);
     }
 
     /// <summary>Extract whole archive files: into a new folder named after each (default) or straight into the folder.</summary>
@@ -112,6 +121,8 @@ public partial class MainWindow
     {
         var activity = BeginFileActivity(Loc.T("Extracting…"), string.Join("\n", archives.Take(3).Select(a => a.Name)));
         string last = null;
+        var refused = new List<string>();
+        var ask = FileOps.ConflictAsker(this);
         foreach (var f in archives)
         {
             var dir = IOPath.GetDirectoryName(f.FullPath)!;
@@ -128,15 +139,17 @@ public partial class MainWindow
             try
             {
                 var path = f.FullPath;
-                await Task.Run(() => { Directory.CreateDirectory(dest); Archives.Extract(path, new[] { "" }, dest); });
+                await Task.Run(() => { Directory.CreateDirectory(dest); Archives.Extract(path, new[] { "" }, dest, ask, refused); });
                 last = dest;
                 activity.SetTarget(dest);
             }
+            catch (OperationCanceledException) { activity.Finish(Loc.T("Cancelled"), cancelled: true); return; }
             catch (Exception ex) { var msg = ArchiveError(ex); activity.Finish(Loc.T("Failed"), msg, isError: true); Toast(msg); return; }
         }
         activity.Finish(Loc.T("Completed"));
         if (last != null) Toast(archives.Count == 1 ? $"Extracted to “{Display(last)}”" : $"Extracted {archives.Count} archives");
         if (last != null && intoOwnFolder && Same(IOPath.GetDirectoryName(last), current?.Path)) LoadCurrent(last);
+        ReportRefused(refused);
     }
 
     async void CompressSelection(List<FileItem> sel)
@@ -150,12 +163,15 @@ public partial class MainWindow
         try
         {
             var paths = sel.Select(f => f.FullPath).ToList();
-            await Task.Run(() => Archives.CompressToZip(paths, zip));
+            var skipped = new List<string>();
+            await Task.Run(() => Archives.CompressToZip(paths, zip, skipped));
             long before = sel.Where(f => !f.IsDir).Sum(f => Math.Max(0, f.Size));
             long after = new FileInfo(zip).Length;
             activity.Finish(Loc.T("Completed"));
             Toast($"Created “{IOPath.GetFileName(zip)}” · {Fmt.Size(after)}" + (before > after && before > 0 ? $" ({100 - after * 100 / before}% smaller)" : ""));
-            if (Same(dir, current.Path)) LoadCurrent(zip);
+            if (skipped.Count > 0)
+                await Dialog.Info(this, Loc.T("Compress to ZIP"), Loc.T("These items couldn't be added (broken links or special files):") + "\n\n" + string.Join("\n", skipped.Take(10).Select(x => "• " + Display(x))) + (skipped.Count > 10 ? "\n…" : ""), warning: true);
+            if (Same(dir, current?.Path)) LoadCurrent(zip);
         }
         catch (Exception ex)
         {

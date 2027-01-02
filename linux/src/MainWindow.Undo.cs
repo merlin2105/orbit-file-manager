@@ -14,12 +14,13 @@ public partial class MainWindow
             Toast(Loc.T("Nothing to undo"));
             return;
         }
-        var (label, error) = await Task.Run(UndoStack.Undo);
+        var (label, error, moved) = await Task.Run(UndoStack.Undo);
         if (label == null)
         {
             Toast(Loc.T("Nothing to undo"));
             return;
         }
+        MovePathReferences(moved);
         LoadCurrent(keepSelection: true);
         if (error != null) Toast(string.Format(Loc.T("Couldn't undo “{0}”: {1}"), label, error));
         else Toast(string.Format(Loc.T("Undone: {0}"), label));

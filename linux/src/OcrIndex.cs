@@ -21,6 +21,8 @@ public static class OcrIndex
         public long ModifiedUtcTicks { get; set; }
         public string Kind { get; set; } = "pdf";
         public string Text { get; set; } = "";
+        /// <summary>False for an entry of an earlier version, whose empty text may have been a failed attempt.</summary>
+        public bool Complete { get; set; }
     }
 
     public sealed record Hit(string Path, string Name, string Folder, string Kind, string Snippet);
@@ -43,7 +45,7 @@ public static class OcrIndex
         string chosen = null;
         if (tess != null)
         {
-            var outStr = RunText(tess, new[] { "--list-langs" }, 5000);
+            var outStr = RunText(tess, new[] { "--list-langs" }, 5000) ?? "";
             langs = outStr.Split('\n')
                 .Select(l => l.Trim())
                 .Where(l => l.Length > 0 && !l.StartsWith("List of", StringComparison.OrdinalIgnoreCase) && !string.Equals(l, "osd", StringComparison.OrdinalIgnoreCase))
@@ -93,6 +95,12 @@ public static class OcrIndex
         }
     }
 
+    /// <summary>Writes what has been read so far, e.g. when the window closes in the middle of a scan.</summary>
+    public static void Save()
+    {
+        lock (Sync) SaveLocked();
+    }
+
     static void SaveLocked()
     {
         try
@@ -106,6 +114,12 @@ public static class OcrIndex
     }
 
     public static int ScanFolders(IEnumerable<string> folders, CancellationToken ct, Action<string, int, int> progress)
+    {
+        try { return Scan(folders, ct, progress); }
+        finally { Save(); } // also after Stop, closing or an error
+    }
+
+    static int Scan(IEnumerable<string> folders, CancellationToken ct, Action<string, int, int> progress)
     {
         var tools = DetectTools();
         var targets = new List<string>();
@@ -129,6 +143,7 @@ public static class OcrIndex
 
         int added = 0;
         int total = targets.Count;
+        var sinceSave = Stopwatch.StartNew();
         for (int i = 0; i < total; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -142,12 +157,14 @@ public static class OcrIndex
             {
                 if (LoadLocked().TryGetValue(path, out var existing)
                     && existing.Size == fi.Length
-                    && existing.ModifiedUtcTicks == fi.LastWriteTimeUtc.Ticks)
+                    && existing.ModifiedUtcTicks == fi.LastWriteTimeUtc.Ticks
+                    && (existing.Complete || existing.Text.Length > 0))
                     continue;
             }
 
             bool isPdf = string.Equals(fi.Extension, ".pdf", StringComparison.OrdinalIgnoreCase);
-            var (text, kind) = isPdf ? ExtractPdf(path, tools, ct) : (ExtractImageOcr(path, tools), "ocr");
+            var (text, kind) = isPdf ? ExtractPdf(path, tools, ct) : (ExtractImageOcr(path, tools, ct), "ocr");
+            if (text == null) continue; // tool missing, failed or too slow: try again next time
             if (text.Length > 40_000) text = text[..40_000];
             lock (Sync)
             {
@@ -158,9 +175,11 @@ public static class OcrIndex
                     ModifiedUtcTicks = fi.LastWriteTimeUtc.Ticks,
                     Kind = kind,
                     Text = text,
+                    Complete = true,
                 };
             }
             added++;
+            if (sinceSave.Elapsed.TotalSeconds > 30) { Save(); sinceSave.Restart(); }
         }
 
         lock (Sync)
@@ -168,7 +187,6 @@ public static class OcrIndex
             // Prune deleted files
             var dead = LoadLocked().Keys.Where(k => !File.Exists(k)).ToList();
             foreach (var d in dead) LoadLocked().Remove(d);
-            SaveLocked();
         }
         return added;
     }
@@ -177,8 +195,8 @@ public static class OcrIndex
     {
         if (tools.PdfToText != null)
         {
-            var txt = RunText(tools.PdfToText, new[] { "-q", "-enc", "UTF-8", path, "-" }, 15000).Trim();
-            if (txt.Count(c => !char.IsWhiteSpace(c)) >= 20)
+            var txt = RunText(tools.PdfToText, new[] { "-q", "-enc", "UTF-8", path, "-" }, 15000, ct)?.Trim();
+            if (txt != null && txt.Count(c => !char.IsWhiteSpace(c)) >= 20)
                 return (txt, "pdf");
         }
         // Fallback for scanned PDFs: render up to 3 pages and run tesseract
@@ -189,27 +207,30 @@ public static class OcrIndex
             {
                 Directory.CreateDirectory(tmpDir);
                 var prefix = Path.Combine(tmpDir, "p");
-                RunText(tools.PdfToPpm, new[] { "-png", "-r", "150", "-f", "1", "-l", "3", path, prefix }, 25000);
+                RunText(tools.PdfToPpm, new[] { "-png", "-r", "150", "-f", "1", "-l", "3", path, prefix }, 25000, ct);
                 var sb = new System.Text.StringBuilder();
+                bool failed = true;
                 foreach (var img in Directory.GetFiles(tmpDir, "*.png").OrderBy(x => x, StringComparer.Ordinal))
                 {
                     ct.ThrowIfCancellationRequested();
-                    var pageTxt = ExtractImageOcr(img, tools);
+                    var pageTxt = ExtractImageOcr(img, tools, ct);
+                    failed = pageTxt == null;
+                    if (failed) break;
                     if (pageTxt.Length > 0) sb.AppendLine(pageTxt);
                 }
-                return (sb.ToString().Trim(), "ocr");
+                return (failed ? null : sb.ToString().Trim(), "ocr");
             }
             catch (OperationCanceledException) { throw; }
             catch { }
             finally { try { Directory.Delete(tmpDir, true); } catch { } }
         }
-        return ("", "pdf");
+        return (null, "pdf");
     }
 
-    static string ExtractImageOcr(string path, ToolInfo tools)
+    static string ExtractImageOcr(string path, ToolInfo tools, CancellationToken ct)
     {
-        if (tools.Tesseract == null || tools.ChosenLang == null) return "";
-        return RunText(tools.Tesseract, new[] { path, "stdout", "-l", tools.ChosenLang, "--psm", "3", "quiet" }, 25000).Trim();
+        if (tools.Tesseract == null || tools.ChosenLang == null) return null;
+        return RunText(tools.Tesseract, new[] { path, "stdout", "-l", tools.ChosenLang, "--psm", "3", "quiet" }, 25000, ct)?.Trim();
     }
 
     public static List<Hit> Search(string query, int limit = 100)
@@ -245,7 +266,8 @@ public static class OcrIndex
         return hits;
     }
 
-    static string RunText(string exe, string[] args, int timeoutMs)
+    /// <summary>What the program prints, or null when it failed or took too long.</summary>
+    internal static string RunText(string exe, string[] args, int timeoutMs, CancellationToken ct = default)
     {
         try
         {
@@ -258,12 +280,18 @@ public static class OcrIndex
             };
             foreach (var a in args) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi);
-            if (p == null) return "";
-            var stdout = p.StandardOutput.ReadToEnd();
-            p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } }
-            return stdout;
+            if (p == null) return null;
+            // read both at once: a program stops as soon as either pipe is full
+            var stdout = p.StandardOutput.ReadToEndAsync(ct);
+            var stderr = p.StandardError.ReadToEndAsync(ct);
+            try
+            {
+                if (!System.Threading.Tasks.Task.WaitAll(new System.Threading.Tasks.Task[] { stdout, stderr }, timeoutMs, ct) || !p.WaitForExit(timeoutMs)) return null;
+                return p.ExitCode == 0 ? stdout.Result : null;
+            }
+            finally { if (!p.HasExited) try { p.Kill(true); } catch { } }
         }
-        catch { return ""; }
+        catch (OperationCanceledException) { throw; }
+        catch { return null; }
     }
 }

@@ -128,3 +128,42 @@ public static class Ui
         return t;
     }
 }
+
+/// <summary>Cards in equal columns that always fill the width: as many columns as fit, each at least MinItemWidth wide.
+/// Children with the class "wide" (headings) take a whole row.</summary>
+public sealed class CardGrid : Panel
+{
+    public double MinItemWidth { get; set; } = 160;
+    public double Gap { get; set; } = 12;
+
+    protected override Size MeasureOverride(Size available) => Lay(double.IsInfinity(available.Width) ? MinItemWidth * 3 + Gap * 2 : available.Width, false);
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        Lay(final.Width, true);
+        return final;
+    }
+
+    Size Lay(double width, bool arrange)
+    {
+        int cols = Math.Max(1, (int)((width + Gap) / (MinItemWidth + Gap)));
+        double w = Math.Max(0, (width - Gap * (cols - 1)) / cols), y = 0;
+        for (int i = 0; i < Children.Count;)
+        {
+            bool wide = Children[i].Classes.Contains("wide");
+            int n = 1;
+            if (!wide) while (n < cols && i + n < Children.Count && !Children[i + n].Classes.Contains("wide")) n++;
+            double itemWidth = wide ? width : w, h = 0;
+            for (int k = 0; k < n; k++)
+            {
+                if (!arrange) Children[i + k].Measure(new Size(itemWidth, double.PositiveInfinity));
+                h = Math.Max(h, Children[i + k].DesiredSize.Height);
+            }
+            if (arrange)
+                for (int k = 0; k < n; k++) Children[i + k].Arrange(new Rect(k * (w + Gap), y, itemWidth, h));
+            y += h + (wide ? 0 : Gap);
+            i += n;
+        }
+        return new Size(width, y);
+    }
+}

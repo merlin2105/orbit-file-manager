@@ -50,10 +50,11 @@ Everything Orbit needs is inside the download (no .NET to install). `./uninstall
 | Share sheet | **Share** › Send by email, Send to a phone (KDE Connect), Copy as links. |
 | Open with… | A list of installed apps (`.desktop` files) for that file type, with *Always use this app*. |
 | "Show in folder" from other apps | Selects the file in Orbit and brings its window to the front. On Wayland a minimised window can only be brought back on **KDE Plasma**; elsewhere the file is selected and you switch to Orbit yourself. |
+| Quitting while something is running | Orbit asks first. When you log out, it quits without asking; it recognises a logout only on **KDE Plasma**. |
 | Mica / acrylic | **Translucent window** asks the compositor for blur (KDE Plasma, Hyprland, picom…). |
 | Windows accent colour (System / Wallpaper theme) | pywal, then the **KDE Plasma** or **GNOME** accent colour and light/dark setting — updates live. |
 | SMB via Windows, WebDAV via WebClient | **GVfs** (`gio mount`), the same as your file manager; Orbit asks for the password and never saves it. Type `smb://server/share` or `\\server\share` in the path bar. |
-| rclone + WinFsp | rclone + FUSE, mounted under `~/.local/share/Orbit/mounts`. |
+| rclone + WinFsp | rclone + FUSE, mounted under `~/.local/share/Orbit/mounts`. Orbit asks before quitting while files still wait for their upload, except for remotes of the rclone type `alias`. |
 | MediaElement | **mpv**, embedded in the preview window. |
 | Windows PDF engine | **pdftoppm**. |
 | New › PowerShell script | New › **Shell script** (executable, with a `#!/usr/bin/env bash` line). |

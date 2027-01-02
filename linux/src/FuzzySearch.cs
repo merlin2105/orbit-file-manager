@@ -153,7 +153,7 @@ public static class FuzzySearch
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (score, index, path) in pool)
         {
-            if (SearchService.Removed.ContainsKey(path) || !seen.Add(path)) continue;
+            if (SearchService.IsRemoved(path) || !seen.Add(path)) continue;
             int s = score + LocationBonus(path, home);
             var name = System.IO.Path.GetFileName(path.TrimEnd('/'));
             if (string.IsNullOrEmpty(name)) name = path;

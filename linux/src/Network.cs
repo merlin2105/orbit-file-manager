@@ -97,7 +97,7 @@ public static class NetMount
             foreach (var m in mounts)
             {
                 var n = System.IO.Path.GetFileName(m).ToLowerInvariant();
-                if (n.StartsWith("smb-share:") && n.Contains("server=" + host) && n.Contains("share=" + share))
+                if (n.StartsWith("smb-share:") && Field(n, "server") == host && Field(n, "share") == share)
                     return parts.Length > 1 ? System.IO.Path.Combine(new[] { m }.Concat(parts.Skip(1)).ToArray()) : m;
             }
         }
@@ -106,16 +106,36 @@ public static class NetMount
             foreach (var m in mounts)
             {
                 var n = System.IO.Path.GetFileName(m).ToLowerInvariant();
-                if (!n.StartsWith("dav:") || !n.Contains("host=" + host)) continue;
-                var prefix = "";
-                var pm = System.Text.RegularExpressions.Regex.Match(n, @"prefix=([^,]*)");
-                if (pm.Success) prefix = Uri.UnescapeDataString(pm.Groups[1].Value).Trim('/');
+                var port = u.Port > 0 && u.Port != (u.Scheme == "davs" ? 443 : 80) ? u.Port.ToString() : null;
+                if (!n.StartsWith("dav:") || Field(n, "host") != host || Field(n, "port") != port) continue;
+                var prefix = (Field(n, "prefix") ?? "").Trim('/');
                 var rest = string.Join('/', parts);
-                if (prefix.Length > 0 && rest.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) rest = rest[prefix.Length..].Trim('/');
+                if (prefix.Length > 0)
+                {
+                    if (!(rest + "/").StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase)) continue;
+                    rest = rest[prefix.Length..].Trim('/');
+                }
                 return rest.Length > 0 ? System.IO.Path.Combine(m, rest) : m;
             }
         }
         return null;
+    }
+
+    /// <summary>One value of a GVfs mount name like "smb-share:server=nas,share=photos,user=me".</summary>
+    static string Field(string mount, string key)
+    {
+        var hit = mount[(mount.IndexOf(':') + 1)..].Split(',').FirstOrDefault(f => f.StartsWith(key + "=", StringComparison.Ordinal));
+        return hit == null ? null : Uri.UnescapeDataString(hit[(key.Length + 1)..]);
+    }
+
+    /// <summary>The address with this user name in it: gio only asks for a user when the address has none.</summary>
+    public static string WithUser(string uri, string user)
+    {
+        if (string.IsNullOrWhiteSpace(user)) return uri;
+        int start = uri.IndexOf("://", StringComparison.Ordinal) + 3, end = uri.IndexOf('/', start);
+        if (end < 0) end = uri.Length;
+        var host = uri[start..end];
+        return uri[..start] + Uri.EscapeDataString(user) + "@" + host[(host.LastIndexOf('@') + 1)..] + uri[end..];
     }
 
     public static bool HaveGio => IconService.Which("gio") != null;
@@ -127,14 +147,13 @@ public static class NetMount
         if (existing != null && Directory.Exists(existing)) return (existing, null);
         if (!HaveGio) return (null, "Opening network shares needs GVfs (the gio command and gvfs-smb / gvfs-dav). Install them with your package manager.");
         var root = MountRoot(uri);
-        // Guest shares work without a password; otherwise gio asks for one, which we answer on stdin.
-        var (code, output) = password == null
-            ? await Gio(new[] { "mount", "-a", root }, null)
-            : await Gio(new[] { "mount", root }, $"{(string.IsNullOrEmpty(user) ? Environment.UserName : user)}\nWORKGROUP\n{password}\n");
+        // Guest shares work without a password; otherwise gio asks for one.
+        var (code, output) = await GioMount(root, string.IsNullOrEmpty(user) ? Environment.UserName : user, password);
         var path = LocalPathFor(uri);
         if (path != null && Directory.Exists(path)) return (path, null);
         if (code == 0 && path == null) path = LocalPathFor(uri);
         if (path != null) return (path, null);
+        if (code == LoginRefused) return (null, "");
         var msg = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                         .LastOrDefault(l => !l.EndsWith(':') && !l.Contains("[")) ?? "";
         if (password == null && (msg.Contains("anonymous", StringComparison.OrdinalIgnoreCase) || msg.Contains("denied", StringComparison.OrdinalIgnoreCase) ||
@@ -154,15 +173,58 @@ public static class NetMount
 
     public static async void Disconnect(ServerEntry s)
     {
-        try { await Gio(new[] { "mount", "-u", MountRoot(UriFor(s)) }, null); } catch { }
+        try { await Gio(new[] { "mount", "-u", MountRoot(UriFor(s)) }); } catch { }
     }
 
-    static async Task<(int, string)> Gio(string[] args, string stdin)
+    const int LoginRefused = -2;
+
+    /// <summary>Runs "gio mount" and answers what it really asks for: SMB wants user, domain and password, WebDAV no domain,
+    /// and the user only when the address has none. Asked for the password (again), the login is missing or wrong.</summary>
+    static async Task<(int, string)> GioMount(string uri, string user, string password)
+    {
+        var psi = new ProcessStartInfo("gio") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        psi.Environment["LC_ALL"] = "C"; // the questions in English
+        foreach (var a in password == null ? new[] { "mount", "-a", uri } : new[] { "mount", uri }) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        var e = p.StandardError.ReadToEndAsync();
+        var o = new System.Text.StringBuilder();
+        var buf = new char[1024];
+        bool answered = false;
+        using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(40));
+        try
+        {
+            for (int n; (n = await p.StandardOutput.ReadAsync(buf, cts.Token)) > 0;)
+            {
+                o.Append(buf, 0, n);
+                var text = o.ToString();
+                var question = text[(text.LastIndexOf('\n') + 1)..];
+                if (!question.EndsWith(": ")) continue;
+                string answer = null;
+                if (password != null && question.StartsWith("User")) answer = user;
+                else if (password != null && question.StartsWith("Domain")) answer = "WORKGROUP";
+                else if (password != null && !answered && question.StartsWith("Password")) { answer = password; answered = true; }
+                if (answer == null)
+                {
+                    try { p.Kill(true); } catch { }
+                    bool login = question.StartsWith("User") || question.StartsWith("Domain") || question.StartsWith("Password");
+                    return login ? (LoginRefused, "") : (-1, text[..^question.Length]); // e.g. an untrusted certificate
+                }
+                await p.StandardInput.WriteAsync(answer + "\n");
+                await p.StandardInput.FlushAsync();
+                o.Append('\n');
+            }
+            await p.WaitForExitAsync(cts.Token);
+        }
+        catch (OperationCanceledException) { try { p.Kill(true); } catch { } return (-1, "The server took too long to respond."); }
+        catch (IOException) { } // gio ended while we answered
+        return (p.HasExited ? p.ExitCode : -1, o + "\n" + await e);
+    }
+
+    static async Task<(int, string)> Gio(string[] args)
     {
         var psi = new ProcessStartInfo("gio") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
-        if (stdin != null) await p.StandardInput.WriteAsync(stdin);
         p.StandardInput.Close();
         var o = p.StandardOutput.ReadToEndAsync();
         var e = p.StandardError.ReadToEndAsync();
@@ -437,7 +499,7 @@ public static class Sftp
     {
         var l = Parse(url);
         var c = Client(l);
-        lock (c) c.RenameFile(l.Path, Parse(newUrl).Path);
+        lock (c) Raw(c, "RequestRename", l.Path, Parse(newUrl).Path);
     }
 
     public static void Delete(string url)
@@ -449,18 +511,56 @@ public static class Sftp
 
     static void DeleteRec(SftpClient c, string path)
     {
-        var a = c.GetAttributes(path);
+        var a = (Renci.SshNet.Sftp.SftpFileAttributes)Raw(c, "RequestLStat", path);
         if (a.IsDirectory && !a.IsSymbolicLink)
         {
             foreach (var f in c.ListDirectory(path).ToList())
             {
                 if (f.Name is "." or "..") continue;
-                if (f.IsDirectory && !f.IsSymbolicLink) DeleteRec(c, f.FullName);
-                else c.DeleteFile(f.FullName);
+                DeleteRec(c, path.TrimEnd('/') + "/" + f.Name);
             }
-            c.DeleteDirectory(path);
+            Raw(c, "RequestRmDir", path);
         }
-        else c.DeleteFile(path);
+        else Raw(c, "RequestRemove", path);
+    }
+
+    /// <summary>Sends an SFTP request for exactly this path. SSH.NET's own DeleteFile, RenameFile and GetAttributes first
+    /// resolve symbolic links, so they would delete or rename what a link points to instead of the link.</summary>
+    static object Raw(SftpClient c, string request, params object[] args)
+    {
+        const System.Reflection.BindingFlags any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var session = typeof(SftpClient).GetField("_sftpSession", any)?.GetValue(c) ?? throw new SshConnectionException("Client not connected.");
+        var method = session.GetType().GetMethod(request, any, args.Select(a => a.GetType()).ToArray()) ?? throw new NotSupportedException(request);
+        try { return method.Invoke(session, args); }
+        catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException != null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex.InnerException);
+            throw;
+        }
+    }
+
+    /// <summary>Names (relative to the remote folder) of files an upload would overwrite, including those inside folders.</summary>
+    public static List<string> Clashes(IEnumerable<string> localPaths, string remoteDirUrl)
+    {
+        var l = Parse(remoteDirUrl);
+        var c = Client(l);
+        var found = new List<string>();
+        lock (c) Walk(localPaths, l.Path, "");
+        return found;
+
+        void Walk(IEnumerable<string> locals, string remoteDir, string prefix)
+        {
+            var there = c.ListDirectory(remoteDir).ToDictionary(f => f.Name, f => f);
+            foreach (var p in locals)
+            {
+                var name = System.IO.Path.GetFileName(p.TrimEnd('/'));
+                if (!there.TryGetValue(name, out var r)) continue;
+                bool remoteIsDir = r.IsDirectory;
+                if (r.IsSymbolicLink) { try { remoteIsDir = c.GetAttributes(r.FullName).IsDirectory; } catch { } }
+                if (remoteIsDir && Directory.Exists(p)) Walk(Directory.EnumerateFileSystemEntries(p), remoteDir.TrimEnd('/') + "/" + name, prefix + name + "/");
+                else found.Add(prefix + name);
+            }
+        }
     }
 
     /// <summary>Download a file or folder (recursively) to a local path.</summary>
@@ -507,8 +607,63 @@ public static class Sftp
         lock (c)
         {
             using var fs = new FileStream(localFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            c.UploadFile(fs, l.Path, true);
+            PutFile(c, fs, l.Path);
         }
+    }
+
+    /// <summary>Uploads next to the target and puts the file in place once it is complete, so a broken connection leaves the
+    /// old file as it was. Writes directly where that isn't possible (folder not writable, file of another owner).</summary>
+    static void PutFile(SftpClient c, Stream fs, string path)
+    {
+        path = (string)Raw(c, "GetCanonicalPath", path); // a link keeps pointing to its file
+        Renci.SshNet.Sftp.SftpFileAttributes old = null;
+        try { old = (Renci.SshNet.Sftp.SftpFileAttributes)Raw(c, "RequestLStat", path); } catch (SftpPathNotFoundException) { }
+        var tmp = path + ".orbit-part";
+        bool aside = old == null || old.IsRegularFile;
+        if (aside)
+        {
+            if (old != null) c.Open(path, FileMode.Open, FileAccess.Write).Dispose(); // a write-protected file stays protected
+            try
+            {
+                Drop(tmp); // left over from a broken connection
+                c.Open(tmp, FileMode.CreateNew, FileAccess.Write).Dispose();
+                if (old != null) aside = TakeRights(c, tmp, old);
+            }
+            catch (Exception ex) when (Refused(ex)) { aside = false; }
+            if (!aside) Drop(tmp);
+        }
+        if (!aside) { c.UploadFile(fs, path, true); return; }
+        try
+        {
+            c.UploadFile(fs, tmp, true);
+            try { Raw(c, "RequestPosixRename", tmp, path); return; }
+            catch (Exception ex) when (ex is NotSupportedException || Refused(ex)) { }
+            if (old == null) { Raw(c, "RequestRename", tmp, path); return; }
+            // no replacing rename on this server: the old file steps aside and comes back if the new one can't take its place
+            var backup = path + ".orbit-old";
+            for (int i = 2; c.Exists(backup); i++) backup = $"{path}.{i}.orbit-old";
+            Raw(c, "RequestRename", path, backup);
+            try { Raw(c, "RequestRename", tmp, path); }
+            catch { Raw(c, "RequestRename", backup, path); throw; }
+            Drop(backup);
+        }
+        catch { Drop(tmp); throw; }
+
+        static bool Refused(Exception ex) => ex is SshException and not SshConnectionException and not SshOperationTimeoutException;
+        void Drop(string p) { try { Raw(c, "RequestRemove", p); } catch { } }
+    }
+
+    /// <summary>Gives the new file the permissions and group of the old one; false when it can't get the same owner and rights.</summary>
+    static bool TakeRights(SftpClient c, string file, Renci.SshNet.Sftp.SftpFileAttributes old)
+    {
+        var a = c.GetAttributes(file);
+        if (a.UserId != old.UserId) return false;
+        a.GroupId = old.GroupId;
+        (a.OwnerCanRead, a.OwnerCanWrite, a.OwnerCanExecute) = (old.OwnerCanRead, old.OwnerCanWrite, old.OwnerCanExecute);
+        (a.GroupCanRead, a.GroupCanWrite, a.GroupCanExecute) = (old.GroupCanRead, old.GroupCanWrite, old.GroupCanExecute);
+        (a.OthersCanRead, a.OthersCanWrite, a.OthersCanExecute) = (old.OthersCanRead, old.OthersCanWrite, old.OthersCanExecute);
+        c.SetAttributes(file, a);
+        return true;
     }
 
     static void UploadRec(SftpClient c, string local, string remote)
@@ -522,7 +677,7 @@ public static class Sftp
         else
         {
             using var fs = File.OpenRead(local);
-            c.UploadFile(fs, remote, true);
+            PutFile(c, fs, remote);
         }
     }
 
@@ -536,7 +691,16 @@ public static class Sftp
     {
         var l = Parse(url);
         var parts = l.Path.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(SafeLocalName);
-        return System.IO.Path.Combine(new[] { System.IO.Path.GetTempPath(), "Orbit-" + Environment.UserName, "sftp", SafeLocalName(l.Host) }.Concat(parts).ToArray());
+        return System.IO.Path.Combine(new[] { PrivateTemp.Root, "sftp", SafeLocalName($"{l.User}@{l.Host}_{l.Port}") }.Concat(parts).ToArray());
+    }
+
+    /// <summary>The server address a local copy made by <see cref="TempPathFor"/> belongs to.</summary>
+    public static string UrlOfTemp(string local)
+    {
+        var rest = System.IO.Path.GetRelativePath(System.IO.Path.Combine(PrivateTemp.Root, "sftp"), local);
+        int slash = rest.IndexOf('/');
+        int port = rest.LastIndexOf('_', slash);
+        return "sftp://" + rest[..port] + ":" + rest[(port + 1)..];
     }
 
     public static string Describe(Exception ex) => ex switch
@@ -998,6 +1162,30 @@ public static class CloudMount
         return (null, "The folder didn't appear in time.");
     }
 
+    public static bool AnyMounted { get { lock (mounts) return mounts.Values.Any(m => !m.Proc.HasExited); } }
+
+    /// <summary>How many changed files rclone still holds back in its cache (it notes that per file). Remotes of the type
+    /// "alias" are not covered: their cache carries the name of the remote they point to.</summary>
+    public static int PendingUploads()
+    {
+        string[] names;
+        lock (mounts) names = mounts.Where(m => !m.Value.Proc.HasExited).Select(m => m.Key).ToArray();
+        var cache = Environment.GetEnvironmentVariable("RCLONE_CACHE_DIR") is { Length: > 0 } dir ? dir : System.IO.Path.Combine(Xdg.Cache, "rclone");
+        int n = 0;
+        try
+        {
+            foreach (var d in Directory.GetDirectories(System.IO.Path.Combine(cache, "vfsMeta")))
+            {
+                // rclone adds "{…}" to the name when options differ from its configuration
+                if (!names.Contains(System.IO.Path.GetFileName(d).Split('{')[0], StringComparer.OrdinalIgnoreCase)) continue;
+                foreach (var f in Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
+                    try { if (System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), "\"Dirty\"\\s*:\\s*true")) n++; } catch { }
+            }
+        }
+        catch { }
+        return n;
+    }
+
     public static string MountedPath(string name)
     {
         lock (mounts)
@@ -1018,7 +1206,14 @@ public static class CloudMount
     static void Stop(Mount m)
     {
         try { Process.Start("fusermount3", new[] { "-u", "-z", m.Root })?.WaitForExit(3000); } catch { }
-        try { if (!m.Proc.HasExited) m.Proc.Kill(true); } catch { }
+        // unmounted, rclone finishes by itself; ask it first and only then end it the hard way
+        try
+        {
+            if (m.Proc.WaitForExit(3000)) return;
+            Process.Start("kill", new[] { "-TERM", m.Proc.Id.ToString() })?.WaitForExit(1000);
+            if (!m.Proc.WaitForExit(3000)) m.Proc.Kill(true);
+        }
+        catch { }
     }
 
     public static void UnmountAll()

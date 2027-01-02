@@ -246,7 +246,7 @@ public partial class MainWindow
                 {
                     if (line.StartsWith(PwdMarker, StringComparison.Ordinal))
                     {
-                        newPwd = line[PwdMarker.Length..].Trim();
+                        newPwd = line[PwdMarker.Length..];
                         continue;
                     }
                     Dispatcher.UIThread.Post(() => AppendTermLine(line));

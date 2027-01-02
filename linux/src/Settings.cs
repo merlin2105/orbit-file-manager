@@ -72,6 +72,8 @@ public sealed class AppSettings
     public List<string> SectionOrder { get; set; } = new();
     /// <summary>Show local Git branch and subtle status dots (modified, untracked, ahead) on folders and files.</summary>
     public bool ShowGitStatus { get; set; } = true;
+    public double SettingsWidth { get; set; } = 880;
+    public double SettingsHeight { get; set; } = 640;
     /// <summary>User-made sidebar sections: a name and the folders pinned into them.</summary>
     public List<CustomSection> CustomSections { get; set; } = new();
     /// <summary>Saved searches ("Smart Folders") shown in the sidebar. Null triggers starter presets on first run.</summary>
@@ -139,12 +141,31 @@ public sealed class AppSettings
             if (File.Exists(FilePath))
                 Current = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
         }
-        catch
+        catch (Exception ex)
         {
-            Current = new AppSettings();
+            LogError(ex);
+            // keep the unreadable file (the next save would overwrite it) and go on with the last one that worked
+            Current = null;
+            try
+            {
+                var kept = Path.Combine(Dir, $"settings-unreadable-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+                File.Copy(FilePath, kept, true);
+                LoadProblem = kept;
+            }
+            catch { LoadProblem = FilePath; }
+            try { if (File.Exists(LastGood)) Current = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(LastGood)); } catch { }
+            Current ??= new AppSettings();
+            Current.Normalize();
+            return;
         }
         Current.Normalize();
+        try { if (File.Exists(FilePath)) File.Copy(FilePath, LastGood, true); } catch { }
     }
+
+    static string LastGood => Path.Combine(Dir, "settings-last-good.json");
+
+    /// <summary>Set when the settings couldn't be read at startup: where the unreadable file was kept.</summary>
+    public static string LoadProblem;
 
     void Normalize()
     {
@@ -267,6 +288,121 @@ public sealed class AppSettings
             File.AppendAllText(Path.Combine(Dir, "error.log"), $"[{DateTime.Now:u}] {ex}\n\n");
         }
         catch { }
+    }
+}
+
+/// <summary>Files Orbit unpacks or downloads to open them: in a folder only you can read, and cleaned up after a few days.</summary>
+public static class PrivateTemp
+{
+    const UnixFileMode Own = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+    public static string Root
+    {
+        get
+        {
+            var dir = Path.Combine(Xdg.Cache, "Orbit", "temp");
+            Directory.CreateDirectory(dir, Own);
+            File.SetUnixFileMode(dir, Own);
+            return dir;
+        }
+    }
+
+    public static string NewFolder(string kind) =>
+        Directory.CreateDirectory(Path.Combine(Root, kind, Guid.NewGuid().ToString("N")[..8])).FullName;
+
+    /// <summary>Removes unpacked and copied items older than three days. Files opened from servers stay for 30 days, and
+    /// those with changes that never reached the server for good.</summary>
+    public static void CleanUp()
+    {
+        foreach (var kind in new[] { "extract", "clipboard" })
+            try
+            {
+                var dir = new DirectoryInfo(Path.Combine(Root, kind));
+                if (!dir.Exists) continue;
+                foreach (var d in dir.EnumerateDirectories())
+                    if (d.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-3)) try { FileOps.DeletePermanently(d.FullName); } catch { }
+            }
+            catch { }
+        try
+        {
+            var servers = new DirectoryInfo(Path.Combine(Root, "sftp"));
+            if (servers.Exists)
+                foreach (var f in servers.EnumerateFiles("*", SearchOption.AllDirectories))
+                    if (f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-30) && !UnsavedEdits.Has(f.FullName)) try { f.Delete(); } catch { }
+        }
+        catch { }
+    }
+}
+
+/// <summary>Local copies of server files whose changes haven't reached the server yet. Kept on disk, so a restart doesn't forget them.</summary>
+public static class UnsavedEdits
+{
+    static HashSet<string> paths;
+    static string ListFile => Path.Combine(PrivateTemp.Root, "unsaved-edits.txt");
+
+    static HashSet<string> Paths
+    {
+        get
+        {
+            if (paths != null) return paths;
+            try { return paths = new HashSet<string>(File.Exists(ListFile) ? File.ReadAllText(ListFile).Split('\0', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>(), StringComparer.Ordinal); }
+            catch { return paths = new HashSet<string>(StringComparer.Ordinal); }
+        }
+    }
+
+    public static bool Has(string local) { lock (typeof(UnsavedEdits)) return Paths.Contains(local) || (Stamps.TryGetValue(local, out var s) && Stamp(local) is { } now && now != s); }
+
+    // what each opened file looked like when it last matched the server: a program can save it again while Orbit isn't running
+    static Dictionary<string, string> stamps;
+    static string StampFile => Path.Combine(PrivateTemp.Root, "opened-files.txt");
+
+    static Dictionary<string, string> Stamps
+    {
+        get
+        {
+            if (stamps != null) return stamps;
+            stamps = new Dictionary<string, string>(StringComparer.Ordinal);
+            try
+            {
+                var parts = File.Exists(StampFile) ? File.ReadAllText(StampFile).Split('\0') : Array.Empty<string>();
+                for (int i = 0; i + 1 < parts.Length; i += 2) stamps[parts[i]] = parts[i + 1];
+            }
+            catch { }
+            return stamps;
+        }
+    }
+
+    public static string Stamp(string local)
+    {
+        var f = new FileInfo(local);
+        return f.Exists ? f.LastWriteTimeUtc.Ticks + ":" + f.Length : null;
+    }
+
+    /// <summary>The file was like this (see <see cref="Stamp"/>) when it was last loaded from or saved to the server.</summary>
+    public static void Synced(string local, string stamp)
+    {
+        lock (typeof(UnsavedEdits))
+        {
+            Stamps[local] = stamp;
+            foreach (var gone in Stamps.Keys.Where(p => !File.Exists(p)).ToList()) Stamps.Remove(gone);
+            try { File.WriteAllText(StampFile, string.Join('\0', Stamps.SelectMany(s => new[] { s.Key, s.Value }))); } catch (Exception ex) { AppSettings.LogError(ex); }
+        }
+    }
+
+    /// <summary>All files with changes that are missing on the server, except those you don't want to be reminded of.</summary>
+    public static List<string> Open()
+    {
+        lock (typeof(UnsavedEdits))
+            return Paths.Union(Stamps.Keys).Where(p => Stamp(p) is { } now && now != Stamps.GetValueOrDefault(p)).OrderBy(p => p, StringComparer.Ordinal).ToList();
+    }
+
+    public static void Set(string local, bool unsaved)
+    {
+        lock (typeof(UnsavedEdits))
+        {
+            if (!(unsaved ? Paths.Add(local) : Paths.Remove(local))) return;
+            try { File.WriteAllText(ListFile, string.Join('\0', Paths)); } catch (Exception ex) { AppSettings.LogError(ex); }
+        }
     }
 }
 

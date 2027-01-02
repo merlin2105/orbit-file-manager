@@ -111,8 +111,15 @@ public sealed class OcrSearchWindow : OrbitWindow
 
         SetBody(root);
         KeyDown += (_, e) => { if (e.Key == Key.Escape) { Close(); e.Handled = true; } };
-        main.Closed += (_, _) => Close();
-        Closed += (_, _) => scanCts?.Cancel();
+        EventHandler closeWithOrbit = (_, _) => Close();
+        main.Closed += closeWithOrbit;
+        Closed += (_, _) =>
+        {
+            main.Closed -= closeWithOrbit;
+            if (!scanning) return;
+            scanCts?.Cancel();
+            OcrIndex.Save(); // Orbit itself may be closing, before the scan gets to it
+        };
         UpdateStatus();
         RunSearch();
         Opened += (_, _) => searchBox.Focus();
@@ -137,7 +144,7 @@ public sealed class OcrSearchWindow : OrbitWindow
         progressBar.IsVisible = true;
         progressBar.Value = 0;
         var list = folders.Where(f => !string.IsNullOrWhiteSpace(f) && Directory.Exists(f)).ToList();
-        var activity = main.BeginFileActivity(Loc.T("Indexing PDFs & OCR…"), string.Join(" · ", list.Select(MainWindow.Display)));
+        var activity = main.BeginFileActivity(Loc.T("Indexing PDFs & OCR…"), string.Join(" · ", list.Select(MainWindow.Display)), changesFiles: false);
         activity.SetCancel(() => scanCts?.Cancel());
         try
         {

@@ -49,6 +49,10 @@ echo "exit=\$?" >> "$OUT/orbit.log"
 INNER
 chmod +x "$OUT/session.sh"
 export -n WAYLAND_DISPLAY DISPLAY
-timeout ${TIMEOUT:-240} dbus-run-session -- kwin_wayland --virtual --xwayland --width ${W:-1440} --height ${H_PX:-900} \
-  --socket orbit-test-wl --exit-with-session "$OUT/session.sh" > "$OUT/kwin.log" 2>&1 || true
+# own runtime folder (short, because socket paths are limited): "systemctl --user" in there must not reach the real session
+RUN=$(mktemp -d /tmp/orbit-run.XXXXXX)
+trap 'rm -rf "$RUN"' EXIT
+# its own HOME for the bus too, otherwise the bus starts the installed Orbit as file dialog service; own socket name, so runs can overlap
+env XDG_RUNTIME_DIR="$RUN" HOME="$H" XDG_DATA_HOME="$H/.local/share" XDG_CONFIG_HOME="$H/.config" timeout ${TIMEOUT:-240} dbus-run-session -- kwin_wayland --virtual --xwayland --width ${W:-1440} --height ${H_PX:-900} \
+  --socket "orbit-test-wl-$$" --exit-with-session "$OUT/session.sh" > "$OUT/kwin.log" 2>&1 || true
 ls "$OUT"

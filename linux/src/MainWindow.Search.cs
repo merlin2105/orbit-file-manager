@@ -80,13 +80,14 @@ public partial class MainWindow
     {
         if (!findHooked)
         {
-            SearchService.StatusChanged += () => Dispatcher.UIThread.Post(OnIndexStatus);
+            SearchService.StatusChanged += OnIndexChanged;
             findHooked = true;
         }
         if (previewOpen) ClosePreview();
         findOpen = true;
         SearchOverlay.IsVisible = true;
         UpdateFindStatus();
+        SearchService.Refresh();
         Dispatcher.UIThread.Post(() => { FindBox.Focus(); FindBox.SelectAll(); }, DispatcherPriority.Input);
         if ((FindBox.Text ?? "").Trim().Length > 0 || findFilters != null) RunFind();
         else ShowFindHint();
@@ -148,7 +149,10 @@ public partial class MainWindow
         FindEmpty.IsVisible = true;
     }
 
-    async void RunFind()
+    bool findFresh;
+
+    /// <param name="refresh">The same search again with newer data: the chosen result and the scroll position stay.</param>
+    async void RunFind(bool refresh = false)
     {
         var query = FindBox.Text ?? "";
         findCts?.Cancel();
@@ -164,7 +168,8 @@ public partial class MainWindow
         bool here = scope == "here" && CanSearchHere();
         var sw = Stopwatch.StartNew();
         lastFindRun = DateTime.UtcNow;
-        if (here)
+        findFresh |= !refresh;
+        if (here && !refresh)
         {
             // walking a (remote) folder tree can take a few seconds — say so instead of looking empty
             FindResults.ItemsSource = null;
@@ -186,9 +191,20 @@ public partial class MainWindow
         if (ct.IsCancellationRequested || !findOpen) return;
         sw.Stop();
 
+        refresh = !findFresh; // a refresh may have taken over from a search that hadn't finished
+        findFresh = false;
+        var chosen = refresh ? (FindResults.SelectedItem as SearchHit)?.Path : null;
+        int select = refresh ? Math.Clamp(FindResults.SelectedIndex, 0, Math.Max(0, hits.Count - 1)) : 0;
+        if (chosen != null && hits.FindIndex(h => h.Path == chosen) is var at and >= 0) select = at;
+        var offset = ScrollOf(FindResults)?.Offset ?? default;
         FindResults.ItemsSource = hits;
-        FindResults.SelectedIndex = hits.Count > 0 ? 0 : -1;
-        if (hits.Count > 0) FindResults.ScrollIntoView(0);
+        FindResults.SelectedIndex = hits.Count > 0 ? select : -1;
+        if (!refresh) { if (hits.Count > 0) FindResults.ScrollIntoView(0); }
+        else Dispatcher.UIThread.Post(() =>
+        {
+            if (ct.IsCancellationRequested) return;
+            if (ScrollOf(FindResults) is { } sv) sv.Offset = offset;
+        }, DispatcherPriority.Loaded);
         FindTime.Text = $"{Math.Max(1, sw.ElapsedMilliseconds)} ms";
         FindCount.Text = FormatCount(searched) + " items";
         if (hits.Count == 0)
@@ -248,7 +264,7 @@ public partial class MainWindow
         {
             SearchService.Removed[hit.Path] = 0;
             Toast($"“{hit.Name}” no longer exists — it was moved or deleted.");
-            RunFind();
+            RunFind(refresh: true);
             return;
         }
         CloseFind();
@@ -261,12 +277,20 @@ public partial class MainWindow
         else Try(() => Shell.Open(hit.Path));
     }
 
+    void OnIndexChanged() => Dispatcher.UIThread.Post(OnIndexStatus);
+
+    int findGeneration;
+
     void OnIndexStatus()
     {
         UpdateFindStatus();
-        // keep results fresh while the first index is still being built
-        if (findOpen && (SearchService.Indexing || findFilters != null) && ((FindBox.Text ?? "").Trim().Length > 0 || findFilters != null) && (DateTime.UtcNow - lastFindRun).TotalSeconds > 1.5)
-            RunFind();
+        if (!findOpen || ((FindBox.Text ?? "").Trim().Length == 0 && findFilters == null)) return;
+        if (findScope == "here" && CanSearchHere()) return; // reads the folder itself, the index has nothing new for it
+        // keep results fresh while an index is being built, and once more when it's complete
+        bool complete = findGeneration != SearchService.Generation;
+        if (!complete && (!SearchService.Indexing || (DateTime.UtcNow - lastFindRun).TotalSeconds <= 1.5)) return;
+        findGeneration = SearchService.Generation;
+        RunFind(refresh: true);
     }
 
     void UpdateFindStatus()

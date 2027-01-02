@@ -217,6 +217,37 @@ public sealed class VirtualizingWrapPanel : VirtualizingPanel
 
     protected override IEnumerable<Control> GetRealizedContainers() => realized.Values;
 
+    /// <summary>The next item left or right of this one; headers are skipped and the ends stay put.</summary>
+    public int StepItem(int cur, int delta)
+    {
+        int next = StepOverHeaders(cur + delta, Math.Sign(delta), Items.Count);
+        return next >= 0 && next < Items.Count ? next : cur;
+    }
+
+    /// <summary>The item some rows above (negative) or below, in the same column where possible. Header rows are no stops.</summary>
+    public int StepRows(int cur, int rows)
+    {
+        if (cur < 0 || cur >= rowOf.Count || rowOf.Count != Items.Count || rows == 0) return cur;
+        int from = rowOf[cur], last = rowY.Count - 1, dir = Math.Sign(rows), target = Math.Clamp(from + rows, 0, last);
+        for (int r = target; r >= 0 && r <= last; r += dir)
+            if (ItemInRow(r, colOf[cur]) is var i and >= 0) return i;
+        for (int r = target - dir; r != from && r >= 0 && r <= last; r -= dir) // a header at the very top
+            if (ItemInRow(r, colOf[cur]) is var i and >= 0) return i;
+        return cur;
+    }
+
+    int ItemInRow(int row, int col)
+    {
+        int hit = -1;
+        for (int i = 0; i < rowOf.Count && rowOf[i] <= row; i++)
+        {
+            if (rowOf[i] != row || IsHeader(i)) continue;
+            hit = i;
+            if (colOf[i] >= col) break;
+        }
+        return hit;
+    }
+
     int StepOverHeaders(int index, int delta, int count)
     {
         while (index >= 0 && index < count && IsHeader(index)) index += delta;
@@ -254,21 +285,7 @@ public sealed class VirtualizingWrapPanel : VirtualizingPanel
         else if (direction is NavigationDirection.Last)
             next = StepOverHeaders(count - 1, -1, count);
         else if (direction is NavigationDirection.Up or NavigationDirection.Down)
-        {
-            int targetRow = rowOf[cur] + (direction == NavigationDirection.Up ? -1 : 1);
-            int col = colOf[cur];
-            next = -1;
-            for (int i = 0; i < count; i++)
-            {
-                if (rowOf[i] != targetRow || IsHeader(i)) continue;
-                next = i;
-                if (colOf[i] >= col) break;
-            }
-            if (next < 0 && direction == NavigationDirection.Down)
-                next = StepOverHeaders(cur + 1, 1, count);
-            if (next < 0 && direction == NavigationDirection.Up)
-                next = StepOverHeaders(cur - 1, -1, count);
-        }
+            next = StepRows(cur, direction == NavigationDirection.Up ? -1 : 1);
         if (next < 0 || next >= count) return null;
         return ScrollIntoView(next);
     }

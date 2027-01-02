@@ -314,6 +314,14 @@ public partial class MainWindow
                         if (btn != null) btn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); else Log("  FAIL no button " + arg);
                         break;
                     case "toast": Toast(arg); break;
+                    case "safetytest": await RunSafetyTest(arg, Log); break;
+                    case "filestest": await RunFilesTest(arg, Log); break;
+                    case "viewstest": await RunViewsTest(arg, Log); break;
+                    case "indextest": await RunIndexTest(arg, Log); break;
+                    case "systemtest": await RunSystemTest(arg, Log); break;
+                    case "busy": BeginFileActivity("Busy"); break; // pretends a file operation is running
+                    case "language": SetLanguage(arg); break;
+                    case "windows": Log($"  pid {Environment.ProcessId}, {S.Language}: " + string.Join(", ", OpenWindows.Select(w => w.current?.Path))); break;
                     case "gitdots": // "name=tip, …" of every item with a Git dot
                         var dots = string.Join(", ", items.Where(x => x.HasGitStatus).OrderBy(x => x.Name, StringComparer.Ordinal).Select(x => x.Name + "=" + x.GitStatusTip.Split('\n')[0]));
                         Log((dots == arg ? "  PASS dots " : "  FAIL dots ") + dots);

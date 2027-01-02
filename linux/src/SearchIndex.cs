@@ -109,11 +109,15 @@ public sealed class SearchIndex
 
     static readonly string TrashDir = Path.Combine(Xdg.Data, "Trash");
 
+    internal static bool IsUnder(string path, string folder) =>
+        path == folder || path.StartsWith(folder.TrimEnd('/') + "/", StringComparison.Ordinal);
+
     public static bool IsSkippedPath(string path)
     {
-        foreach (var r in SkipRoots)
-            if (path == r || path.StartsWith(r + "/", StringComparison.Ordinal))
-                return !path.StartsWith("/run/media/", StringComparison.Ordinal);
+        if (!IsUnder(path, Xdg.Home)) // some systems keep the homes below /var
+            foreach (var r in SkipRoots)
+                if (IsUnder(path, r))
+                    return !path.StartsWith("/run/media/", StringComparison.Ordinal);
         if (path.StartsWith(TrashDir, StringComparison.Ordinal)) return true;
         foreach (var part in path.Split('/'))
             if (SkipDirNames.Contains(part) || part.StartsWith(".Trash-", StringComparison.Ordinal)) return true;
@@ -124,16 +128,18 @@ public sealed class SearchIndex
     public static IEnumerable<string> IndexedRoots()
     {
         yield return "/";
+        if (SkipRoots.Any(r => IsUnder(Xdg.Home, r))) yield return Xdg.Home;
         foreach (var d in Drives.List())
             if (!d.Network && d.Mount.StartsWith("/run/media/", StringComparison.Ordinal)) yield return d.Mount;
     }
 
-    /// <summary>Mount points the walk must not enter: network shares and pseudo file systems.</summary>
-    static HashSet<string> NoEnter()
+    /// <summary>Mount points the walk must not enter: network shares, cloud drives (any FUSE mount except a local disk's) and pseudo file systems.</summary>
+    internal static HashSet<string> NoEnter()
     {
         var set = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (m, _, fs) in RecycleBin.Mounts())
-            if (fs is "nfs" or "nfs4" or "cifs" or "smb3" or "fuse.sshfs" or "fuse.rclone" or "fuse.gvfsd-fuse" or "autofs" or "fuse.portal" or "proc" or "sysfs" or "overlay" or "squashfs")
+            if (fs is "nfs" or "nfs4" or "cifs" or "smb3" or "smbfs" or "ncpfs" or "afs" or "ceph" or "9p" or "autofs" or "proc" or "sysfs" or "overlay" or "squashfs"
+                || (fs.StartsWith("fuse", StringComparison.Ordinal) && fs != "fuseblk"))
                 set.Add(m);
         return set;
     }
@@ -149,6 +155,7 @@ public sealed class SearchIndex
             ReturnSpecialDirectories = false,
             BufferSize = 64 * 1024
         };
+        BuiltUtc = DateTime.UtcNow; // the start: what changes during the walk may be missing in it
         var noEnter = NoEnter();
         var sw = Stopwatch.StartNew();
         foreach (var root in IndexedRoots())
@@ -174,9 +181,9 @@ public sealed class SearchIndex
                         byte flags = (byte)((isDir ? FlagDir : 0) | (name.StartsWith('.') ? FlagHidden : 0));
                         if (isDir && (SkipDirNames.Contains(name) || name.StartsWith(".Trash-", StringComparison.Ordinal))) continue;
                         var full = dir == "/" ? "/" + name : dir + "/" + name;
-                        if (isDir && (SkipRoots.Contains(full) || noEnter.Contains(full) || full == TrashDir)) continue;
+                        if (isDir && (SkipRoots.Contains(full) || full == TrashDir)) continue;
                         int child = Add(name, idx, flags);
-                        if (!isDir || link) continue; // symlinks loop or double count
+                        if (!isDir || link || noEnter.Contains(full)) continue; // symlinks loop or double count
                         stack.Push((full, child));
                     }
                 }
@@ -184,7 +191,6 @@ public sealed class SearchIndex
                 if (sw.ElapsedMilliseconds > 500) { progress?.Invoke(Count); sw.Restart(); }
             }
         }
-        BuiltUtc = DateTime.UtcNow;
         progress?.Invoke(Count);
     }
 
@@ -192,7 +198,7 @@ public sealed class SearchIndex
     // Cache on disk
     // ---------------------------------------------------------------------
     const int Magic = 0x4F524258; // "ORBX"
-    const int FormatVersion = 2; // 2: cloud drives and noisy cache churn are skipped
+    const int FormatVersion = 3; // 2: cloud drives and noisy cache churn are skipped; 3: every FUSE cloud drive
 
     public void Save(string file)
     {
@@ -241,6 +247,12 @@ public static class SearchService
     /// <summary>Paths deleted or renamed away since the index was built.</summary>
     public static readonly ConcurrentDictionary<string, byte> Removed = new(StringComparer.Ordinal);
 
+    /// <summary>Goes up when a new index is complete or a catch-up found something.</summary>
+    public static int Generation { get; private set; }
+
+    /// <summary>Paths that changed while a rebuild is running: the new index may have read their folder too early.</summary>
+    static ConcurrentDictionary<string, byte> duringBuild;
+
     static readonly List<FileSystemWatcher> watchers = new();
     static CancellationTokenSource buildCts;
     static readonly object gate = new();
@@ -249,6 +261,11 @@ public static class SearchService
 
     public static void Start()
     {
+        lock (gate)
+        {
+            if (started) return; // every Orbit window asks for it
+            started = true;
+        }
         Task.Run(() =>
         {
             Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
@@ -262,11 +279,96 @@ public static class SearchService
             }
             catch (Exception ex) { AppSettings.LogError(ex); }
             StartWatchers();
-            // live changes are followed by the watchers, so a full walk once a day is plenty
-            bool stale = Current == null || DateTime.UtcNow - Current.BuiltUtc > TimeSpan.FromHours(24);
-            if (stale) Rebuild();
+            ready = true;
+            Refresh();
         });
     }
+
+    /// <summary>Brings the index up to date in the background: a full walk once a day, otherwise only the changed folders of your home.</summary>
+    public static void Refresh()
+    {
+        if (!ready) return;
+        if (Current == null || DateTime.UtcNow - Current.BuiltUtc > TimeSpan.FromHours(24)) { Rebuild(); return; }
+        if (DateTime.UtcNow - caughtUp > TimeSpan.FromMinutes(1)) Task.Run(CatchUp);
+    }
+
+    static bool started, ready;
+    static int catchingUp;
+    static DateTime caughtUp;
+
+    /// <summary>
+    /// Finds what was created, moved or deleted in your home without being seen (Orbit was closed, or the folder isn't watched).
+    /// Adding or removing something changes the folder's own timestamp, so looking at that is enough for nearly every folder.
+    /// </summary>
+    internal static void CatchUp()
+    {
+        var idx = Current;
+        if (idx == null || Indexing || Interlocked.Exchange(ref catchingUp, 1) == 1) return;
+        try
+        {
+            bool found = false;
+            var tops = UserDirs().Prepend(Xdg.Home).ToList();
+            var noEnter = SearchIndex.NoEnter();
+            var since = idx.BuiltUtc.ToLocalTime().AddSeconds(-2);
+            var (s, n) = idx.View();
+            var paths = new Dictionary<int, string>(); // the folders on the way to and below your home
+            var changed = new Dictionary<int, HashSet<string>>();
+            for (int i = 0; i < n; i++) // parents always come before their children
+            {
+                if ((SearchIndex.FlagsAt(s, i) & SearchIndex.FlagDir) == 0) continue;
+                int p = SearchIndex.ParentAt(s, i);
+                string path = SearchIndex.NameAt(s, i);
+                if (p >= 0)
+                {
+                    if (!paths.TryGetValue(p, out var parent)) continue;
+                    path = parent == "/" ? "/" + path : parent + "/" + path;
+                }
+                bool inside = tops.Any(t => SearchIndex.IsUnder(path, t));
+                if ((!inside && !tops.Any(t => SearchIndex.IsUnder(t, path))) || noEnter.Contains(path)) continue;
+                paths[i] = path;
+                if (inside && Posix.ChangedTime(path, out var when) && when >= since && new DirectoryInfo(path).LinkTarget == null) changed[i] = new(StringComparer.Ordinal);
+            }
+            for (int i = 0; i < n; i++)
+                if (changed.TryGetValue(SearchIndex.ParentAt(s, i), out var names)) names.Add(SearchIndex.NameAt(s, i));
+
+            void Add(FileSystemInfo f)
+            {
+                var stack = new Stack<FileSystemInfo>();
+                stack.Push(f);
+                while (stack.TryPop(out var e))
+                {
+                    bool dir = (e.Attributes & FileAttributes.Directory) != 0;
+                    if (IsNoisy(e.FullName) || SearchIndex.IsSkippedPath(e.FullName)) continue;
+                    if (!Added.ContainsKey(e.FullName) || Removed.ContainsKey(e.FullName)) found = true;
+                    MarkAdded(e.FullName, dir);
+                    if (!dir || e.LinkTarget != null || noEnter.Contains(e.FullName)) continue;
+                    try { foreach (var c in new DirectoryInfo(e.FullName).EnumerateFileSystemInfos("*", AllEntries)) stack.Push(c); } catch { }
+                }
+            }
+            foreach (var (i, names) in changed)
+            {
+                List<FileSystemInfo> now;
+                try { now = new DirectoryInfo(paths[i]).EnumerateFileSystemInfos("*", AllEntries).ToList(); } catch { continue; }
+                foreach (var f in now)
+                    if (!names.Remove(f.Name)) Add(f);
+                    else if (Removed.TryRemove(f.FullName, out _)) found = true;
+                foreach (var gone in names)
+                {
+                    var path = paths[i] == "/" ? "/" + gone : paths[i] + "/" + gone;
+                    if (!Removed.ContainsKey(path)) found = true;
+                    MarkRemoved(path);
+                }
+            }
+            foreach (var path in Added.Keys)
+                if (!File.Exists(path) && !Directory.Exists(path) && new FileInfo(path).LinkTarget == null && Added.TryRemove(path, out _)) found = true;
+            if (found) { Generation++; Raise(); }
+            if (Added.Count > 200_000) Rebuild();
+        }
+        catch (Exception ex) { AppSettings.LogError(ex); }
+        finally { caughtUp = DateTime.UtcNow; catchingUp = 0; }
+    }
+
+    static readonly EnumerationOptions AllEntries = new() { AttributesToSkip = 0, IgnoreInaccessible = true };
 
     public static void Rebuild()
     {
@@ -282,25 +384,26 @@ public static class SearchService
             var fresh = new SearchIndex();
             // With no cached index, search the one being built so results appear right away.
             if (Current == null) Current = fresh;
-            var startedUtc = DateTime.UtcNow;
+            duringBuild = new(StringComparer.Ordinal);
             try
             {
                 fresh.Build(ct, n => { IndexingCount = n; Raise(); });
                 Current = fresh;
-                // Changes seen before the walk started are now part of the index.
-                foreach (var k in Added.Keys.ToList()) Added.TryRemove(k, out _);
-                foreach (var k in Removed.Keys.ToList()) Removed.TryRemove(k, out _);
+                // Changes seen before the walk started are now part of the index; those made meanwhile may not be.
+                foreach (var k in Added.Keys.ToList()) if (!duringBuild.ContainsKey(k)) Added.TryRemove(k, out _);
+                foreach (var k in Removed.Keys.ToList()) if (!duringBuild.ContainsKey(k)) Removed.TryRemove(k, out _);
+                Generation++;
                 try { fresh.Save(CacheFile); } catch (Exception ex) { AppSettings.LogError(ex); }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { AppSettings.LogError(ex); }
             finally
             {
+                duringBuild = null;
                 Indexing = false;
                 Raise();
                 GC.Collect(2, GCCollectionMode.Optimized, false); // drop the previous index promptly
             }
-            _ = startedUtc;
         })
         { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "SearchIndexer" };
         thread.Start();
@@ -309,20 +412,22 @@ public static class SearchService
     public static void Stop()
     {
         buildCts?.Cancel();
+        started = ready = false;
         lock (watchers) { foreach (var w in watchers) { try { w.Dispose(); } catch { } } watchers.Clear(); }
     }
 
     static void Raise() { try { StatusChanged?.Invoke(); } catch { } }
 
+    static IEnumerable<string> UserDirs() => new[] { "DESKTOP", "DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC", "VIDEOS" }
+        .Select(k => Xdg.UserDir(k, k[0] + k[1..].ToLowerInvariant())).Where(Directory.Exists).Distinct();
+
     /// <summary>
     /// Live changes in your own folders. (Watching all of / with inotify would cost a watch per folder on the system,
-    /// so everything else is caught up by the periodic rebuild.)
+    /// so the rest of your home is caught up when the search opens, and everything else by the daily rebuild.)
     /// </summary>
     static void StartWatchers()
     {
-        var dirs = new[] { "DESKTOP", "DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC", "VIDEOS" }
-            .Select(k => Xdg.UserDir(k, k[0] + k[1..].ToLowerInvariant())).Where(Directory.Exists).Distinct().ToList();
-        foreach (var d in dirs.Prepend(Xdg.Home))
+        foreach (var d in UserDirs().Prepend(Xdg.Home))
         {
             try
             {
@@ -335,7 +440,7 @@ public static class SearchService
                 w.Created += (_, e) => OnAdded(e.FullPath);
                 w.Deleted += (_, e) => OnRemoved(e.FullPath);
                 w.Renamed += (_, e) => { OnRemoved(e.OldFullPath); OnAdded(e.FullPath); };
-                w.Error += (_, _) => { }; // overflow: the periodic rebuild will catch up
+                w.Error += (_, _) => { }; // overflow: caught up when the search opens
                 w.EnableRaisingEvents = true;
                 lock (watchers) watchers.Add(w);
             }
@@ -361,17 +466,38 @@ public static class SearchService
     static void OnAdded(string path)
     {
         if (IsNoisy(path) || SearchIndex.IsSkippedPath(path)) return;
-        Removed.TryRemove(path, out _);
         bool dir;
         try { dir = Directory.Exists(path); } catch { dir = false; }
-        Added[path] = dir;
+        MarkAdded(path, dir);
         if (Added.Count > 200_000) Rebuild();
     }
 
     static void OnRemoved(string path)
     {
         if (IsNoisy(path) || SearchIndex.IsSkippedPath(path)) return;
+        MarkRemoved(path);
+    }
+
+    static void MarkAdded(string path, bool dir)
+    {
+        duringBuild?.TryAdd(path, 0); // first, so a rebuild that is just finishing keeps it
+        Removed.TryRemove(path, out _);
+        Added[path] = dir;
+    }
+
+    static void MarkRemoved(string path)
+    {
+        duringBuild?.TryAdd(path, 0);
         Added.TryRemove(path, out _);
         Removed[path] = 0;
+    }
+
+    /// <summary>True when this path or a folder above it was deleted or renamed away.</summary>
+    public static bool IsRemoved(string path)
+    {
+        if (Removed.IsEmpty) return false;
+        for (var p = path; !string.IsNullOrEmpty(p); p = Path.GetDirectoryName(p))
+            if (Removed.ContainsKey(p)) return true;
+        return false;
     }
 }

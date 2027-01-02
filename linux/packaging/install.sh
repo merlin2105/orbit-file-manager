@@ -18,14 +18,17 @@ ln -sf "$dest/orbit" "$bin/orbit"
 sed "s|@BIN@|$dest/orbit|g" "$here/orbit.desktop" > "$apps/orbit-file-manager.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database "$apps" 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q "${icons%/256x256/apps}" 2>/dev/null || true
-if [ "${1:-}" = "--default" ]; then
+if [ "${1:-}" != "--default" ]; then
+  "$dest/orbit" --portal-conf update || true # replaces the portal configuration of earlier versions, if it is there
+else
   xdg-mime default orbit-file-manager.desktop inode/directory && echo "Orbit is now the default app for folders."
   # File dialogs of portal-using apps (browsers etc.) are answered by Orbit instead of the desktop's dialog.
-  data="${XDG_DATA_HOME:-$HOME/.local/share}"; conf="${XDG_CONFIG_HOME:-$HOME/.config}"
-  pdir="$data/xdg-desktop-portal/portals"; cdir="$conf/xdg-desktop-portal"; sdir="$data/dbus-1/services"
-  mkdir -p "$pdir" "$cdir" "$sdir"
+  data="${XDG_DATA_HOME:-$HOME/.local/share}"
+  pdir="$data/xdg-desktop-portal/portals"; sdir="$data/dbus-1/services"
+  mkdir -p "$pdir" "$sdir"
   printf '[portal]\nDBusName=org.freedesktop.impl.portal.desktop.orbit\nInterfaces=org.freedesktop.impl.portal.FileChooser;\nUseIn=KDE;GNOME;\n' > "$pdir/orbit.portal"
-  [ -f "$cdir/portals.conf" ] || printf '[preferred]\ndefault=kde;gtk;\norg.freedesktop.impl.portal.FileChooser=orbit;\n' > "$cdir/portals.conf"
+  # keeps the desktop's own choice for everything but the file dialog
+  "$dest/orbit" --portal-conf on || echo "The portal configuration couldn't be written, so file dialogs stay as they are."
   printf '[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.orbit\nExec=%s --portal\n' "$dest/orbit" > "$sdir/org.freedesktop.impl.portal.desktop.orbit.service"
   # "Show in folder" from other apps starts Orbit when it isn't running (same as the switch in Settings).
   printf '[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=%s\n' "$dest/orbit" > "$sdir/org.freedesktop.FileManager1.service"

@@ -130,7 +130,7 @@ public static class FileOps
                         pick.Add(FileItem.Recycled(data, info, orig, DateTime.Now, size, isDir));
                     }
                     var (restored, errors) = RecycleBin.Restore(pick);
-                    return errors.Count > 0 ? errors[0] : null;
+                    return UndoStack.Summary(errors);
                 });
             }
             if (failed.Count > 0)
@@ -157,9 +157,18 @@ public static class FileOps
         catch (UnauthorizedAccessException)
         {
             // read-only folders inside: make them writable and try again
-            foreach (var d in Directory.EnumerateDirectories(p, "*", SearchOption.AllDirectories).Prepend(p))
-                try { File.SetUnixFileMode(d, File.GetUnixFileMode(d) | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.UserRead); } catch { }
+            Unlock(p);
             Directory.Delete(p, true);
+        }
+        static void Unlock(string dir)
+        {
+            try { File.SetUnixFileMode(dir, File.GetUnixFileMode(dir) | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.UserRead); } catch { }
+            try
+            {
+                foreach (var d in new DirectoryInfo(dir).EnumerateDirectories())
+                    if (d.LinkTarget == null) Unlock(d.FullName); // a link's target is none of our business
+            }
+            catch { }
         }
     }
 
@@ -172,6 +181,7 @@ public static class FileOps
         public long TotalBytes, DoneBytes, CopiedBytes;
         public int DoneFiles;
         public volatile bool Measured;
+        public bool FlushMoves;
         public string Current;
         public CancellationTokenSource Cts = new();
         public ManualResetEventSlim PauseGate = new(true);
@@ -186,6 +196,7 @@ public static class FileOps
     {
         if (src.Count == 0 || dest == null) return;
         var job = new Job { Verb = verb, Owner = owner, Policy = renameOnCollision ? Conflict.KeepBoth : Conflict.Ask };
+        job.FlushMoves = move && OnNetwork(dest);
         var activity = (owner as MainWindow)?.BeginFileActivity(verb, $"{string.Join("\n", src.Take(3))}{(src.Count > 3 ? "\n…" : "")}\n→ {dest}");
         var sample = System.Diagnostics.Stopwatch.StartNew();
         long lastCopiedBytes = 0;
@@ -244,16 +255,26 @@ public static class FileOps
                 {
                     job.PauseGate.Wait(job.Cts.Token);
                     job.Cts.Token.ThrowIfCancellationRequested();
+                    try { One(s, size); }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex) { job.Errors.Add(ex.Message); } // the other items still get their turn
+                }
+                void One(string s, long size)
+                {
                     var name = Path.GetFileName(s.TrimEnd('/'));
                     var target = Path.Combine(dest, name);
                     if (!move && string.Equals(Path.GetDirectoryName(s), dest, StringComparison.Ordinal)) target = UniqueName(target);
                     if (move && RecycleBin.MountOf(s) == RecycleBin.MountOf(dest) && !Exists(target))
                     {
                         job.Current = name;
-                        if (Directory.Exists(s) && new DirectoryInfo(s).LinkTarget == null) Directory.Move(s, target); else File.Move(s, target);
-                        movedPairs.Add((s, target));
-                        Interlocked.Add(ref job.DoneBytes, size);
-                        continue;
+                        try
+                        {
+                            if (Directory.Exists(s) && new DirectoryInfo(s).LinkTarget == null) Directory.Move(s, target); else File.Move(s, target);
+                            movedPairs.Add((s, target));
+                            Interlocked.Add(ref job.DoneBytes, size);
+                            return;
+                        }
+                        catch (IOException) when (!Exists(target)) { } // really another drive (reached through a link, Btrfs subvolume): copy instead
                     }
                     var landed = Transfer(s, target, job, move);
                     if (move && landed != null) movedPairs.Add((s, landed));
@@ -291,6 +312,89 @@ public static class FileOps
 
     static bool Exists(string p) => File.Exists(p) || Directory.Exists(p) || new FileInfo(p).LinkTarget != null;
 
+    // ------------------------------------------------------------------
+    // Renaming
+    // ------------------------------------------------------------------
+    /// <summary>True when <paramref name="dest"/> is only another spelling of <paramref name="src"/> (a.txt → A.txt on a drive that ignores case).</summary>
+    static bool SameEntry(string src, string dest) =>
+        string.Equals(src, dest, StringComparison.OrdinalIgnoreCase) && Posix.SameFile(src, dest) && Posix.SameFile(dest, src)
+        && !Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(dest)!).Contains(dest); // both names listed: two hard links, not one file
+
+    /// <summary>True when renaming to <paramref name="dest"/> would hit another item.</summary>
+    public static bool NameTaken(string src, string dest) => Exists(dest) && !SameEntry(src, dest);
+
+    /// <summary>Renames a file, folder or link; never overwrites anything.</summary>
+    public static void Rename(string src, string dest)
+    {
+        if (!Exists(src)) throw new FileNotFoundException(string.Format(Loc.T("“{0}” no longer exists"), Path.GetFileName(src)));
+        if (NameTaken(src, dest)) throw new IOException(string.Format(Loc.T("“{0}” already exists"), Path.GetFileName(dest)));
+        if (!Exists(dest)) { Put(src, dest); return; }
+        // the kernel ignores a rename that only changes the case, so take a detour
+        var tmp = DetourName(src);
+        Put(src, tmp);
+        try { Put(tmp, dest); } catch { Put(tmp, src); throw; }
+
+        static void Put(string a, string b)
+        {
+            if (Directory.Exists(a)) Directory.Move(a, b); else File.Move(a, b); // (File.Move refuses links to folders)
+        }
+    }
+
+    static string DetourName(string path) => Path.Combine(Path.GetDirectoryName(path)!, ".orbit-" + Guid.NewGuid().ToString("N")[..12]);
+
+    /// <summary>
+    /// Renames several items, also when they take over each other's names (1→2, 2→3, or a swap). Never overwrites; what can't be
+    /// renamed keeps its name. Done: the renamed items. Steps: every rename as it happened, detours included.
+    /// </summary>
+    /// <param name="parentsFirst">For undoing: a renamed folder comes back before the items inside it.</param>
+    public static (List<(string from, string to)> Done, List<(string from, string to)> Steps, List<string> Errors) RenameAll(IEnumerable<(string from, string to)> pairs, bool parentsFirst = false)
+    {
+        var done = new List<(string from, string to)>();
+        var steps = new List<(string from, string to)>();
+        var errors = new List<string>();
+        var folders = pairs.GroupBy(p => Path.GetDirectoryName(p.from)).OrderBy(g => parentsFirst ? g.Key.Length : -g.Key.Length);
+        foreach (var folder in folders)
+        {
+            var left = new Dictionary<string, string>(StringComparer.Ordinal);
+            var taken = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (from, to) in folder)
+                if (taken.Add(to)) left[from] = to;
+                else errors.Add(string.Format(Loc.T("“{0}” already exists"), Path.GetFileName(to)));
+            foreach (var first in left.Keys.ToList())
+            {
+                if (!left.ContainsKey(first)) continue;
+                // everything that has to make room before this one, up to a free name or back to the start
+                var chain = new List<string> { first };
+                while (left.TryGetValue(left[chain[^1]], out _) && left[chain[^1]] != first) chain.Add(left[chain[^1]]);
+                if (left[chain[^1]] == first && chain.Count > 1) Circle(chain.Select(from => (from, left[from])).ToList());
+                else
+                    for (int i = chain.Count - 1; i >= 0; i--)
+                        try { Rename(chain[i], left[chain[i]]); done.Add((chain[i], left[chain[i]])); steps.Add(done[^1]); }
+                        catch (Exception ex) { errors.Add(ex.Message); }
+                foreach (var from in chain) left.Remove(from);
+            }
+        }
+        return (done, steps, errors);
+
+        void Circle(List<(string from, string to)> circle)
+        {
+            var tmp = DetourName(circle[0].from);
+            var plan = circle.Skip(1).Reverse().Prepend((circle[0].from, tmp)).Append((tmp, circle[0].to)).ToList();
+            int n = 0;
+            try
+            {
+                for (; n < plan.Count; n++) Rename(plan[n].Item1, plan[n].Item2);
+                done.AddRange(circle);
+                steps.AddRange(plan);
+            }
+            catch (Exception ex)
+            {
+                while (--n >= 0) try { Rename(plan[n].Item2, plan[n].Item1); } catch { } // all or nothing: no temporary name stays behind
+                errors.AddRange(Enumerable.Repeat(ex.Message, circle.Count));
+            }
+        }
+    }
+
     static long Measure(string p, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -317,6 +421,66 @@ public static class FileOps
         return bytes;
     }
 
+    static bool OnNetwork(string path)
+    {
+        var mount = RecycleBin.MountOf(Posix.RealPath(path) ?? path);
+        return RecycleBin.Mounts().LastOrDefault(m => m.Mount == mount).Fs is { } fs &&
+               (fs.StartsWith("nfs", StringComparison.Ordinal) || fs is "cifs" or "smb3" or "9p" || (fs.StartsWith("fuse", StringComparison.Ordinal) && fs != "fuseblk"));
+    }
+
+    /// <summary>Puts a finished item in its place. What it replaces is only touched now; a whole folder goes to the Trash.</summary>
+    static void Land(string tmp, string target)
+    {
+        if (Directory.Exists(target) && new FileInfo(target).LinkTarget == null) RecycleBin.Trash(target);
+        if (Directory.Exists(tmp)) Posix.Rename(tmp, target); // a link to a folder: File.Move doesn't take it for a file
+        else File.Move(tmp, target, true);
+    }
+
+    /// <summary>A free name for an unfinished copy next to its target.</summary>
+    static string PartName(string target)
+    {
+        var tmp = target + ".orbit-part";
+        for (int i = 2; Exists(tmp); i++) tmp = $"{target}.{i}.orbit-part";
+        return tmp;
+    }
+
+    /// <summary>For writers outside this class (archives): asks what to do about an existing item. Returns the path to
+    /// write to, or null to skip it; cancelling throws OperationCanceledException.</summary>
+    public static Func<string, string> ConflictAsker(Window owner)
+    {
+        var job = new Job { Owner = owner, HideProgress = () => { }, ShowProgressSoon = () => { } };
+        return target => !Exists(target) ? target : Resolve(job, target, false) switch
+        {
+            Conflict.Skip => null,
+            Conflict.KeepBoth => UniqueName(target),
+            _ => target,
+        };
+    }
+
+    /// <summary>Writes a file through a temporary neighbour, so an existing one survives when writing fails.</summary>
+    public static void WriteSafely(string target, Action<Stream> write)
+    {
+        var tmp = PartName(target);
+        try
+        {
+            using (var o = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) write(o);
+            Land(tmp, target);
+        }
+        catch { try { File.Delete(tmp); } catch { } throw; }
+    }
+
+    /// <summary>The same for a symbolic link.</summary>
+    public static void LinkSafely(string target, string linkTarget)
+    {
+        var tmp = PartName(target);
+        try
+        {
+            File.CreateSymbolicLink(tmp, linkTarget);
+            Land(tmp, target);
+        }
+        catch { try { File.Delete(tmp); } catch { } throw; }
+    }
+
     static string Transfer(string src, string target, Job job, bool move)
     {
         var ct = job.Cts.Token;
@@ -328,18 +492,19 @@ public static class FileOps
 
         if (isDir)
         {
-            if (target == src || target.StartsWith(src.TrimEnd('/') + "/", StringComparison.Ordinal))
+            if (move && Posix.RealPath(target) is { } there && there == Posix.RealPath(src)) return null; // already is where it should go
+            if (target == src || Posix.IsInside(target, src))
                 throw new IOException($"“{Path.GetFileName(src)}” can't be put inside itself.");
             if (File.Exists(target))
             {
                 var c = Resolve(job, target, true);
                 if (c == Conflict.Skip) return null;
                 if (c == Conflict.KeepBoth) target = UniqueName(target);
-                else File.Delete(target);
+                else RecycleBin.Trash(target);
             }
             // folders merge into an existing folder of the same name, like on Windows
             bool created = !Directory.Exists(target);
-            Directory.CreateDirectory(target);
+            if (created) CreateLike(src, target);
             foreach (var e in Directory.EnumerateFileSystemEntries(src).ToList())
                 Transfer(e, Path.Combine(target, Path.GetFileName(e)), job, move);
             try
@@ -355,54 +520,73 @@ public static class FileOps
         job.Current = Path.GetFileName(src);
         if (Exists(target))
         {
-            if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(src), StringComparison.Ordinal)) target = UniqueName(target);
+            if (Posix.SameFile(src, target))
+            {
+                // the same file, maybe reached through a link: replacing it would destroy the only copy
+                Interlocked.Add(ref job.DoneBytes, isLink ? 0 : info.Length);
+                if (move) return null;
+                target = UniqueName(target);
+            }
             else
             {
                 var c = Resolve(job, target, false);
                 if (c == Conflict.Skip) { Interlocked.Add(ref job.DoneBytes, isLink ? 0 : info.Length); return null; }
                 if (c == Conflict.KeepBoth) target = UniqueName(target);
-                else if (Directory.Exists(target) && new FileInfo(target).LinkTarget == null) Directory.Delete(target, true);
-                else File.Delete(target);
             }
         }
+        string tmp = null;
         try
         {
+            if (Posix.IsSpecialFile(src)) throw new IOException(Loc.T("Pipes, sockets and devices can't be copied."));
+            tmp = PartName(target);
             if (isLink)
             {
-                File.CreateSymbolicLink(target, info.LinkTarget!);
+                File.CreateSymbolicLink(tmp, info.LinkTarget!);
+                Land(tmp, target);
             }
             else
             {
-                var tmp = target + ".orbit-part";
                 using (var i = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20))
-                using (var o = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
+                using (var o = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
                 {
                     var buf = new byte[1 << 20];
                     int n;
                     while ((n = i.Read(buf, 0, buf.Length)) > 0)
                     {
                         job.PauseGate.Wait(ct);
-                        if (ct.IsCancellationRequested) break;
+                        ct.ThrowIfCancellationRequested();
                         o.Write(buf, 0, n);
                         Interlocked.Add(ref job.DoneBytes, n);
                         Interlocked.Add(ref job.CopiedBytes, n);
                     }
+                    // network drives may report a failed write only now; the source is deleted next
+                    if (job.FlushMoves) o.Flush(true);
                 }
-                if (ct.IsCancellationRequested) { try { File.Delete(tmp); } catch { } ct.ThrowIfCancellationRequested(); }
-                File.Move(tmp, target, true);
                 try
                 {
-                    File.SetUnixFileMode(target, File.GetUnixFileMode(src));
-                    File.SetLastWriteTime(target, info.LastWriteTime);
+                    File.SetUnixFileMode(tmp, File.GetUnixFileMode(src));
+                    File.SetLastWriteTime(tmp, info.LastWriteTime);
                 }
                 catch { }
+                Land(tmp, target);
             }
+            tmp = null;
             job.DoneFiles++;
             if (move) File.Delete(src);
             return target;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) { job.Errors.Add($"{Path.GetFileName(src)}: {ex.Message}"); return null; }
+        finally { if (tmp != null) try { File.Delete(tmp); } catch { } }
+    }
+
+    /// <summary>Creates a folder that is no more open to others than the one it copies, from the first moment on.</summary>
+    static void CreateLike(string src, string target)
+    {
+        var own = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        UnixFileMode mode;
+        try { mode = File.GetUnixFileMode(src) | own; } catch { mode = own; }
+        Directory.CreateDirectory(target, mode);
     }
 
     static Conflict Resolve(Job job, string target, bool folderOverFile)
@@ -444,16 +628,18 @@ public static class FileOps
     /// <summary>Plain recursive copy without UI (used by restore across drives).</summary>
     public static void CopyTree(string src, string dest)
     {
+        if (new FileInfo(src).LinkTarget is { } link) { File.CreateSymbolicLink(dest, link); return; }
+        if (Posix.IsSpecialFile(src)) throw new IOException($"{Path.GetFileName(src)}: {Loc.T("Pipes, sockets and devices can't be copied.")}");
         if (File.Exists(src)) { File.Copy(src, dest); return; }
-        Directory.CreateDirectory(dest);
-        foreach (var e in Directory.EnumerateFileSystemEntries(src))
+        if (Posix.IsInside(dest, src)) throw new IOException($"“{Path.GetFileName(src)}” can't be put inside itself.");
+        CreateLike(src, dest);
+        foreach (var e in Directory.EnumerateFileSystemEntries(src).ToList()) CopyTree(e, Path.Combine(dest, Path.GetFileName(e)));
+        try
         {
-            var t = Path.Combine(dest, Path.GetFileName(e));
-            var fi = new FileInfo(e);
-            if (fi.LinkTarget != null) File.CreateSymbolicLink(t, fi.LinkTarget);
-            else if (Directory.Exists(e)) CopyTree(e, t);
-            else File.Copy(e, t);
+            File.SetUnixFileMode(dest, File.GetUnixFileMode(src));
+            Directory.SetLastWriteTime(dest, Directory.GetLastWriteTime(src));
         }
+        catch { }
     }
 }
 

@@ -137,8 +137,101 @@ public class OrbitWindow : Window
         Closed += (_, _) => Themes.Changed -= ApplyGlass;
     }
 
+    Border floatBack;
+
+    /// <summary>Shows this window as a floating card: rounded corners, a soft shadow drawn in a transparent margin,
+    /// and grips on every edge and corner to resize it. The sizes are those of the card itself.</summary>
+    protected void Float(double width, double height, double minWidth, double minHeight)
+    {
+        var margin = new Thickness(32, 20, 32, 44); // as far as the shadow reaches
+        double padX = margin.Left + margin.Right, padY = margin.Top + margin.Bottom;
+        CanResize = true;
+        MinWidth = minWidth + padX;
+        MinHeight = minHeight + padY;
+        Width = Math.Max(width + padX, MinWidth);
+        Height = Math.Max(height + padY, MinHeight);
+        KeepHeight(this);
+
+        floatBack = new Border { BoxShadow = BoxShadows.Parse("0 12 32 0 #80000000, 0 3 8 0 #59000000") };
+        frame.ClipToBounds = true;
+        var shine = new Border // light falling on the upper edge
+        {
+            IsHitTestVisible = false, BorderThickness = new Thickness(1),
+            BorderBrush = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops = { new GradientStop(Color.Parse("#40FFFFFF"), 0), new GradientStop(Color.Parse("#00FFFFFF"), 0.35) },
+            },
+        };
+        var grips = new Panel();
+        void Grip(WindowEdge edge, StandardCursorType cursor, HorizontalAlignment h, VerticalAlignment v, double w, double ht)
+        {
+            var g = new Border { Background = Brushes.Transparent, Cursor = new Cursor(cursor), HorizontalAlignment = h, VerticalAlignment = v, Width = w, Height = ht };
+            g.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+                BeginResizeDrag(edge, e);
+                e.Handled = true;
+            };
+            grips.Children.Add(g);
+        }
+        const double thin = 8, corner = 18, all = double.NaN;
+        Grip(WindowEdge.North, StandardCursorType.TopSide, HorizontalAlignment.Stretch, VerticalAlignment.Top, all, thin);
+        Grip(WindowEdge.South, StandardCursorType.BottomSide, HorizontalAlignment.Stretch, VerticalAlignment.Bottom, all, thin);
+        Grip(WindowEdge.West, StandardCursorType.LeftSide, HorizontalAlignment.Left, VerticalAlignment.Stretch, thin, all);
+        Grip(WindowEdge.East, StandardCursorType.RightSide, HorizontalAlignment.Right, VerticalAlignment.Stretch, thin, all);
+        Grip(WindowEdge.NorthWest, StandardCursorType.TopLeftCorner, HorizontalAlignment.Left, VerticalAlignment.Top, corner, corner);
+        Grip(WindowEdge.NorthEast, StandardCursorType.TopRightCorner, HorizontalAlignment.Right, VerticalAlignment.Top, corner, corner);
+        Grip(WindowEdge.SouthWest, StandardCursorType.BottomLeftCorner, HorizontalAlignment.Left, VerticalAlignment.Bottom, corner, corner);
+        Grip(WindowEdge.SouthEast, StandardCursorType.BottomRightCorner, HorizontalAlignment.Right, VerticalAlignment.Bottom, corner, corner);
+
+        void Shape()
+        {
+            bool max = WindowState is WindowState.Maximized or WindowState.FullScreen;
+            var m = max ? default : margin;
+            floatBack.Margin = frame.Margin = shine.Margin = m;
+            floatBack.CornerRadius = frame.CornerRadius = shine.CornerRadius = new CornerRadius(max ? 0 : 14);
+            grips.Margin = max ? default : new Thickness(m.Left - 5, m.Top - 5, m.Right - 5, m.Bottom - 5);
+            grips.IsVisible = shine.IsVisible = !max;
+        }
+        Shape();
+        PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty) Shape(); };
+        Content = null;
+        Content = new Panel { Children = { floatBack, frame, shine, grips } };
+        Background = Brushes.Transparent;
+        ApplyGlass();
+    }
+
+    /// <summary>KWin first plans a title bar and, when it takes it away again, adds its height to the window. Undoes that once
+    /// right after opening; otherwise a window that remembers its size would be taller each time. Call it with Height set.</summary>
+    public static void KeepHeight(Window w)
+    {
+        double wanted = w.Height;
+        var opened = DateTime.MaxValue;
+        bool settled = false;
+        w.Opened += (_, _) => opened = DateTime.UtcNow;
+        w.Resized += (_, e) =>
+        {
+            if (settled || !w.IsVisible || Math.Abs(e.ClientSize.Height - wanted) < 2) return; // (fractional scaling rounds)
+            settled = true;
+            if (w.WindowState == WindowState.Normal && Math.Abs(e.ClientSize.Width - w.Width) < 2 && e.ClientSize.Height - wanted is > 0 and < 60
+                && (opened == DateTime.MaxValue || DateTime.UtcNow - opened < TimeSpan.FromSeconds(2)))
+                Dispatcher.UIThread.Post(() => w.Height = wanted);
+        };
+    }
+
+    /// <summary>The size of the card without its shadow margin (see <see cref="Float"/>).</summary>
+    protected Size CardSize => frame.Bounds.Size;
+
     void ApplyGlass()
     {
+        if (floatBack != null)
+        {
+            // no blur here: the compositor would blur the whole rectangle, shadow included. The card itself stays opaque.
+            TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
+            if (this.FindResource("ContentBg") is ISolidColorBrush b) floatBack.Background = new SolidColorBrush(Color.FromRgb(b.Color.R, b.Color.G, b.Color.B));
+            return;
+        }
         TransparencyLevelHint = AppSettings.Current.Translucent
             ? new[] { WindowTransparencyLevel.Blur, WindowTransparencyLevel.Transparent, WindowTransparencyLevel.None }
             : new[] { WindowTransparencyLevel.None };

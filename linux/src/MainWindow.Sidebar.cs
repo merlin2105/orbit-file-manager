@@ -238,20 +238,14 @@ public partial class MainWindow
     }
 
     /// <summary>Switches the UI language and restarts Orbit so every label is rebuilt in it.</summary>
-    internal void SetLanguage(string code)
+    internal async void SetLanguage(string code)
     {
         code = code == "de" ? "de" : "en";
         if (S.Language == code) return;
         S.Language = code;
         S.Save();
-        Loc.Use(code);
-        try
-        {
-            var exe = Environment.ProcessPath;
-            if (exe != null)
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false });
-        }
-        catch { }
+        if (!await ConfirmQuit()) { Toast(Loc.T("The language changes the next time Orbit starts.")); return; }
+        RestartWanted = true;
         if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
             desktop.Shutdown();
     }

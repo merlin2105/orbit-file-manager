@@ -14,6 +14,7 @@ public partial class MainWindow
     DispatcherTimer audioTimer;
     string audioCoverPath;
     FileItem playingItem;
+    static MainWindow audioOwner; // the window playback was started from
 
     static string AudioTimeText(double sec)
     {
@@ -61,7 +62,7 @@ public partial class MainWindow
     {
         e.Handled = true;
         if ((sender as Control)?.Tag is not FileItem fi) return;
-        var files = items.Where(i => !i.IsDir && IconService.CoverExts.Contains(i.Ext)).Select(i => i.FullPath).ToList();
+        var files = view.Where(i => !i.IsDir && IconService.CoverExts.Contains(i.Ext)).Select(i => i.FullPath).ToList(); // in the order shown
         int idx = files.IndexOf(fi.FullPath);
         if (idx < 0) return;
         if (!AudioPlayer.Play(files, idx))
@@ -69,10 +70,18 @@ public partial class MainWindow
             Toast(AudioPlayer.Available ? Loc.T("Couldn't start playback") : Loc.T("Install mpv to play audio here"));
             return;
         }
+        audioOwner = this;
         AudioBar.IsVisible = true;
         audioTimer.Start();
         UpdateAudioBar();
         Dispatcher.UIThread.Post(FitAudioBar, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Music ends with the window it was started from, also when other windows stay open.</summary>
+    void StopAudio()
+    {
+        audioTimer.Stop();
+        if (ReferenceEquals(audioOwner, this)) { audioOwner = null; AudioPlayer.Stop(); }
     }
 
     void UpdateAudioBar()

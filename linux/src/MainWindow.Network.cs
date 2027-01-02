@@ -200,9 +200,14 @@ public partial class MainWindow
                 return null;
             }
             var dlg = new ConnectDialog(this, "Sign in to " + host,
-                password == null ? $"{host} needs a username and password." : $"{host} didn't accept that. Try again.", askUser: true, user: user);
+                password == null ? $"{host} needs a username and password." : $"{host} didn't accept that. Try again.", askUser: true, user: user, kept: uri.StartsWith("smb://", StringComparison.OrdinalIgnoreCase));
             if (await dlg.ShowDialog<bool>(this) != true) return null;
-            user = dlg.UserName;
+            if (!string.IsNullOrWhiteSpace(dlg.UserName) && dlg.UserName != user)
+            {
+                user = dlg.UserName;
+                uri = NetMount.WithUser(uri, user);
+                if (entry != null && S.Servers.Contains(entry)) { entry.User = user; SaveSoon(); RebuildNetwork(); }
+            }
             password = dlg.Password ?? "";
         }
         Toast(Loc.T("Too many failed sign-in attempts."));
@@ -229,13 +234,26 @@ public partial class MainWindow
     async Task<string> ConnectSftp(ServerEntry s, string password)
     {
         if (Sftp.IsConnected(s.Location)) return null;
+        (string host, string key)? unknown = null;
         for (int attempt = 0; attempt < 4; attempt++)
         {
             try
             {
                 var pw = password;
-                await Task.Run(() => Sftp.Connect(s, pw, TrustHost));
+                unknown = null;
+                await Task.Run(() => Sftp.Connect(s, pw, (host, key) =>
+                {
+                    if (Dialog.OnUi(() => Task.FromResult(S.KnownHosts.TryGetValue(host, out var known) && known == key))) return true;
+                    unknown = (host, key);
+                    return false;
+                }));
                 return null;
+            }
+            catch (Exception) when (unknown != null)
+            {
+                // asked without an open connection, which would time out while you compare the keys
+                if (!await TrustHost(unknown.Value.host, unknown.Value.key)) return "";
+                attempt--;
             }
             catch (SshAuthenticationException)
             {
@@ -271,34 +289,31 @@ public partial class MainWindow
         return ConnectSftp(entry, null);
     }
 
-    /// <summary>SSH host-key check (trust on first use, loud warning if it ever changes). Runs on a worker thread.</summary>
-    bool TrustHost(string host, string fingerprint)
+    /// <summary>SSH host-key check (trust on first use, loud warning if it ever changes).</summary>
+    async Task<bool> TrustHost(string host, string fingerprint)
     {
-        return Dialog.OnUi(async () =>
+        // ~/.ssh/known_hosts entries are trusted too would need their fingerprints; Orbit keeps its own list like on Windows
+        if (S.KnownHosts.TryGetValue(host, out var known))
         {
-            // ~/.ssh/known_hosts entries are trusted too would need their fingerprints; Orbit keeps its own list like on Windows
-            if (S.KnownHosts.TryGetValue(host, out var known))
-            {
-                if (known == fingerprint) return true;
-                bool ok = await Dialog.Ask(this, "Server identity changed",
-                    $"WARNING: the identity of {host} has changed.\n\n" +
-                    $"Saved:\n{known}\n\nNow:\n{fingerprint}\n\n" +
-                    "This happens if the server was reinstalled — or if someone is intercepting your connection. " +
-                    "Only continue if you know why it changed.\n\nTrust the new key?", "Trust", Loc.T("Cancel"), warning: true, yesIsDefault: false);
-                if (!ok) return false;
-            }
-            else
-            {
-                bool ok = await Dialog.Ask(this, "Verify server identity",
-                    $"This is the first time Orbit connects to {host}.\n\nServer key:\n{fingerprint}\n\n" +
-                    "If you want to be sure, compare it with the server's key (on the server: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub).\n\n" +
-                    "Trust this server?", "Trust", Loc.T("Cancel"));
-                if (!ok) return false;
-            }
-            S.KnownHosts[host] = fingerprint;
-            SaveSoon();
-            return true;
-        });
+            if (known == fingerprint) return true;
+            bool ok = await Dialog.Ask(this, "Server identity changed",
+                $"WARNING: the identity of {host} has changed.\n\n" +
+                $"Saved:\n{known}\n\nNow:\n{fingerprint}\n\n" +
+                "This happens if the server was reinstalled — or if someone is intercepting your connection. " +
+                "Only continue if you know why it changed.\n\nTrust the new key?", "Trust", Loc.T("Cancel"), warning: true, yesIsDefault: false);
+            if (!ok) return false;
+        }
+        else
+        {
+            bool ok = await Dialog.Ask(this, "Verify server identity",
+                $"This is the first time Orbit connects to {host}.\n\nServer key:\n{fingerprint}\n\n" +
+                "If you want to be sure, compare it with the server's key (on the server: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub).\n\n" +
+                "Trust this server?", "Trust", Loc.T("Cancel"));
+            if (!ok) return false;
+        }
+        S.KnownHosts[host] = fingerprint;
+        SaveSoon();
+        return true;
     }
 
     /// <summary>Cloud remotes through rclone: sign in once in the browser (or terminal), then mount as a folder.</summary>
@@ -371,13 +386,71 @@ public partial class MainWindow
     async void OpenRemoteFile(FileItem f)
     {
         var local = Sftp.TempPathFor(f.FullPath);
+        if (UnsavedEdits.Has(local) && File.Exists(local))
+        {
+            var (choice, _) = await Dialog.Show(this, f.Name, Loc.T("Your last changes to this file didn't reach the server. Continue with your version, or load the file from the server and lose your changes?"),
+                new[] { Loc.T("Cancel"), Loc.T("Load from server"), Loc.T("Continue with my version") }, primary: 2, cancel: 0);
+            if (choice == 2)
+            {
+                WatchForUpload(local, f.FullPath, f.Name);
+                await SaveBack(local, f.FullPath, f.Name);
+                Try(() => Shell.Open(local));
+                return;
+            }
+            if (choice != 1) return;
+        }
         Toast($"Downloading “{f.Name}”…");
         ignoreEditsUntil[local] = DateTime.UtcNow.AddSeconds(30);
         try { await Task.Run(() => Sftp.Download(f.FullPath, local)); }
         catch (Exception ex) { Toast("Couldn't open: " + Sftp.Describe(ex)); return; }
         ignoreEditsUntil[local] = DateTime.UtcNow.AddSeconds(2);
+        UnsavedEdits.Set(local, false);
+        UnsavedEdits.Synced(local, UnsavedEdits.Stamp(local));
         WatchForUpload(local, f.FullPath, f.Name);
         Try(() => Shell.Open(local));
+    }
+
+    async Task SaveBack(string local, string url, string name)
+    {
+        UnsavedEdits.Set(local, true);
+        try
+        {
+            var stamp = UnsavedEdits.Stamp(local);
+            await Task.Run(() => Sftp.UploadFileTo(local, url));
+            UnsavedEdits.Set(local, false);
+            UnsavedEdits.Synced(local, stamp);
+            Toast($"Saved “{name}” back to {Sftp.Parse(url).Host}");
+            if (current != null && Same(Sftp.ParentOf(url), current.Path)) LoadCurrent(keepSelection: true);
+        }
+        catch (Exception ex) { Toast($"Couldn't save “{name}” to the server: {Sftp.Describe(ex)}"); }
+    }
+
+    static bool editsOffered;
+
+    /// <summary>At the start: server files that were changed while Orbit wasn't running, or whose upload failed.</summary>
+    async Task OfferUnsavedEdits()
+    {
+        var files = await Task.Run(UnsavedEdits.Open);
+        if (files.Count == 0) return;
+        var names = string.Join("\n", files.Take(8).Select(f => "• " + Sftp.UrlOfTemp(f))) + (files.Count > 8 ? "\n…" : "");
+        var (choice, never) = await Dialog.Show(this, Loc.T("Unsaved changes"),
+            Loc.T("You changed these server files, but the changes never reached the server. Upload them now? That replaces the files on the server.") + "\n\n" + names,
+            new[] { Loc.T("Later"), Loc.T("Upload now") }, primary: 1, checkText: Loc.T("Don't remind me of these files again"), cancel: 0);
+        if (choice != 1)
+        {
+            if (never) foreach (var f in files) { UnsavedEdits.Set(f, true); UnsavedEdits.Synced(f, UnsavedEdits.Stamp(f)); }
+            return;
+        }
+        var refused = new HashSet<string>();
+        foreach (var local in files)
+        {
+            var url = Sftp.UrlOfTemp(local);
+            var server = Sftp.Parse(url).Key;
+            if (refused.Contains(server)) continue;
+            if (await EnsureSftp(url) is { } error) { refused.Add(server); if (error.Length > 0) Toast(error); continue; }
+            WatchForUpload(local, url, Sftp.NameOf(url));
+            await SaveBack(local, url, Sftp.NameOf(url));
+        }
     }
 
     /// <summary>When a downloaded server file is saved locally, upload it back automatically.</summary>
@@ -396,13 +469,7 @@ public partial class MainWindow
                 debounce.Stop();
                 if (ignoreEditsUntil.TryGetValue(local, out var until) && DateTime.UtcNow < until) return;
                 if (!File.Exists(local)) return;
-                try
-                {
-                    await Task.Run(() => Sftp.UploadFileTo(local, url));
-                    Toast($"Saved “{name}” back to {Sftp.Parse(url).Host}");
-                    if (current != null && Same(Sftp.ParentOf(url), current.Path)) LoadCurrent(keepSelection: true);
-                }
-                catch (Exception ex) { Toast($"Couldn't save “{name}” to the server: {Sftp.Describe(ex)}"); }
+                await SaveBack(local, url, name);
             };
             void Kick() => Dispatcher.UIThread.Post(() => { debounce.Stop(); debounce.Start(); });
             w.Changed += (_, _) => Kick();
@@ -417,15 +484,14 @@ public partial class MainWindow
     async void UploadTo(string[] files, string remoteDir)
     {
         if (files == null || files.Length == 0) return;
-        if (Same(remoteDir, current?.Path))
+        List<string> clashes;
+        try { clashes = await Task.Run(() => Sftp.Clashes(files, remoteDir)); }
+        catch (Exception ex) { Toast("Upload failed: " + Sftp.Describe(ex)); return; }
+        if (clashes.Count > 0)
         {
-            var clashes = files.Select(f => IOPath.GetFileName(f.TrimEnd('/')))
-                               .Where(n => index.ContainsKey(Sftp.Combine(remoteDir, n))).ToList();
-            if (clashes.Count > 0)
-            {
-                var what = clashes.Count == 1 ? $"“{clashes[0]}” already exists" : $"{clashes.Count} items already exist";
-                if (!await Dialog.Ask(this, "Upload", $"{what} on the server. Replace?", "Replace", Loc.T("Cancel"), yesIsDefault: false)) return;
-            }
+            var what = clashes.Count == 1 ? $"“{clashes[0]}” already exists" : $"{clashes.Count} files already exist";
+            var names = clashes.Count == 1 ? "" : "\n\n" + string.Join("\n", clashes.Take(6).Select(n => "• " + n)) + (clashes.Count > 6 ? "\n…" : "");
+            if (!await Dialog.Ask(this, "Upload", $"{what} on the server. Replace?{names}", "Replace", Loc.T("Cancel"), yesIsDefault: false)) return;
         }
         var activity = BeginFileActivity(Loc.T("Uploading…"), $"{files.Length} → {remoteDir}").SetTarget(remoteDir);
         Toast(files.Length == 1 ? $"Uploading “{IOPath.GetFileName(files[0])}”…" : $"Uploading {files.Length} items…");
@@ -468,7 +534,7 @@ public partial class MainWindow
 
     async void CopyRemoteToClipboard(List<FileItem> sel)
     {
-        var dir = IOPath.Combine(IOPath.GetTempPath(), "Orbit-" + Environment.UserName, "clipboard", Guid.NewGuid().ToString("N")[..8]);
+        var dir = PrivateTemp.NewFolder("clipboard");
         using var activity = BeginFileActivity(Loc.T("Downloading…"));
         Toast(Loc.T("Downloading so you can paste it anywhere…"));
         var paths = new List<string>();
@@ -489,17 +555,20 @@ public partial class MainWindow
             Toast(paths.Count == 1 ? $"Copied “{sel[0].Name}”" : $"Copied {paths.Count} items");
     }
 
-    void CreateNewRemote(bool folder, string baseName = null, string ext = ".txt")
+    bool creatingRemote;
+
+    async void CreateNewRemote(bool folder, string baseName = null, string ext = ".txt")
     {
+        if (creatingRemote) return;
         var taken = new HashSet<string>(items.Select(i => i.Name), StringComparer.Ordinal);
         var name = folder ? UniqueName(taken, baseName ?? "New Folder", "") : UniqueName(taken, baseName ?? "New Text Document", ext);
-        var url = Sftp.Combine(current.Path, name);
-        try
-        {
-            if (folder) Sftp.CreateDirectory(url);
-            else Sftp.CreateFile(url);
-        }
+        var here = current.Path;
+        var url = Sftp.Combine(here, name);
+        creatingRemote = true;
+        try { await Task.Run(() => { if (folder) Sftp.CreateDirectory(url); else Sftp.CreateFile(url); }); }
         catch (Exception ex) { Toast(Sftp.Describe(ex)); return; }
+        finally { creatingRemote = false; }
+        if (!Same(current?.Path, here) || index.ContainsKey(url)) return; // went elsewhere or reloaded meanwhile
         var f = FileItem.Remote(url, name, folder, 0, DateTime.Now);
         items.Add(f);
         index[url] = f;
@@ -510,7 +579,7 @@ public partial class MainWindow
         UpdateStatus();
     }
 
-    void CommitRemoteRename(FileItem f, string newName)
+    async void CommitRemoteRename(FileItem f, string newName)
     {
         var parent = Sftp.ParentOf(f.FullPath);
         if (parent == null) return;
@@ -521,8 +590,14 @@ public partial class MainWindow
             Toast($"“{newName}” already exists here");
             return;
         }
-        try { Sftp.Rename(src, dest); }
+        try { await Task.Run(() => Sftp.Rename(src, dest)); }
         catch (Exception ex) { Toast("Couldn't rename: " + Sftp.Describe(ex)); return; }
+        if (!index.TryGetValue(src, out var now) || !ReferenceEquals(now, f)) // went elsewhere or reloaded meanwhile
+        {
+            MovePathReferences(src, dest);
+            if (Same(current?.Path, parent)) LoadCurrent(dest);
+            return;
+        }
         index.Remove(src);
         f.Rebase(newName, dest);
         index[dest] = f;

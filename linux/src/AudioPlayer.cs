@@ -176,12 +176,14 @@ public static class AudioPlayer
     {
         if (files.Count == 0 || index < 0 || index >= files.Count) return false;
         if (!Ok(Cmd("stop"))) return false;
-        if (!Ok(Cmd("loadfile", files[0], "replace"))) return false;
-        for (int i = 1; i < files.Count; i++) Cmd("loadfile", files[i], "append");
-        if (index != 0) Cmd("set_property", "playlist-pos", index);
+        // "append" only queues; playing starts with the chosen track, not with the first one of the folder
+        foreach (var f in files) if (!Ok(Cmd("loadfile", f, "append"))) return false;
+        if (!Ok(Cmd("set_property", "playlist-pos", index))) return false;
         Cmd("set_property", "pause", false);
         return true;
     }
+
+    public static void Stop() { if (mpv is { HasExited: false }) Cmd("stop"); }
 
     public static void TogglePause() => Cmd("set_property", "pause", !IsPaused());
 

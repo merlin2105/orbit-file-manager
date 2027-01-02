@@ -12,8 +12,10 @@ public partial class MainWindow
 
     public sealed record ShortcutDef(string Id, string Group, string Label, string Default, KeyScope Scope);
 
+    static ShortcutDef[] shortcuts;
+
     /// <summary>Every reassignable command with its default key. Order = order shown in Settings.</summary>
-    public static readonly ShortcutDef[] Shortcuts =
+    public static ShortcutDef[] Shortcuts => shortcuts ??= new ShortcutDef[]
     {
         new("find", Loc.T("General"), Loc.T("Find anything"), "Ctrl+K", KeyScope.Anywhere),
         new("settings", Loc.T("General"), Loc.T("Open Settings"), "Ctrl+OemComma", KeyScope.Anywhere),
@@ -57,7 +59,7 @@ public partial class MainWindow
     };
 
     /// <summary>Fixed keys that aren't reassignable (shown for reference in Settings).</summary>
-    public static readonly (string Label, string Keys)[] FixedShortcuts =
+    public static (string Label, string Keys)[] FixedShortcuts => new (string Label, string Keys)[]
     {
         ("Open the selected item", "Enter"), (Loc.T("Back"), "Backspace / Mouse back"), (Loc.T("Clear selection or filter"), "Esc"),
         (Loc.T("Context menu"), "Menu key / Shift+F10"), ("Open folder in a new tab", "Middle-click"), ("Box-select", Loc.T("Drag on empty space")),

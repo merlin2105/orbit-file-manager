@@ -18,7 +18,9 @@ public partial class MainWindow
 
     bool FiltersActive => filterKind != null || filterDate != null;
 
-    static readonly (string Id, string Label, string Glyph, string[] Exts)[] Kinds =
+    // built on first use: this class is touched at startup before the language is known
+    static (string Id, string Label, string Glyph, string[] Exts)[] kinds;
+    static (string Id, string Label, string Glyph, string[] Exts)[] Kinds => kinds ??= new (string Id, string Label, string Glyph, string[] Exts)[]
     {
         ("folders", Loc.T("Folders"), "", null),
         ("documents", Loc.T("Documents"), "", new[] { ".pdf", ".doc", ".docx", ".odt", ".rtf", ".txt", ".md", ".xls", ".xlsx", ".csv", ".ods", ".ppt", ".pptx", ".odp", ".epub", ".pages", ".numbers", ".key" }),
@@ -30,7 +32,8 @@ public partial class MainWindow
         ("apps", Loc.T("Apps and shortcuts"), "", new[] { ".desktop", ".appimage", ".flatpakref", ".run", ".sh", ".exe", ".msi" }),
     };
 
-    static readonly (string Id, string Label)[] DateFilters =
+    static (string Id, string Label)[] dateFilters;
+    static (string Id, string Label)[] DateFilters => dateFilters ??= new (string Id, string Label)[]
     {
         ("today", Loc.T("Today")), ("yesterday", Loc.T("Yesterday")), ("week", Loc.T("Last 7 days")), ("month", Loc.T("Last 30 days")), ("year", Loc.T("This year")), ("older", Loc.T("Older than a year")),
     };
@@ -271,8 +274,8 @@ public partial class MainWindow
         foreach (var (id, label, glyph) in ViewModes)
         {
             var mode = id;
-            var shortcut = PrettyGesture(GestureFor(mode + Loc.T("View")));
-            var mi = MI(label + (mode switch { "grid" => " (thumbnails, colour tags)", "details" => " (metadata, sorting)", "columns" => " (Miller columns)", _ => " (folder hierarchy)" }),
+            var shortcut = PrettyGesture(GestureFor(mode + "View"));
+            var mi = MI(label + (mode switch { "grid" => Loc.T(" (thumbnails, colour tags)"), "details" => Loc.T(" (metadata, sorting)"), "columns" => Loc.T(" (Miller columns)"), _ => Loc.T(" (folder hierarchy)") }),
                         glyph, () => { SetView(mode); UpdateCommandBar(); }, shortcut == "Not set" ? null : shortcut);
             mi.IsTicked = S.ViewMode == mode;
             menu.Items.Add(mi);

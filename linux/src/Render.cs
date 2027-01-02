@@ -92,8 +92,49 @@ public static class Render
         var info = codec.Info;
         ms.Position = 0;
         if (info.Width <= 0 || info.Height <= 0) return null;
+        if (codec.EncodedOrigin != SKEncodedOrigin.TopLeft)
+        {
+            using var upright = Upright(codec, px);
+            return upright == null ? null : ToAvalonia(upright);
+        }
         if (info.Width >= info.Height) return Bitmap.DecodeToWidth(ms, Math.Min(px, Math.Max(info.Width, 1)), BitmapInterpolationMode.HighQuality);
         return Bitmap.DecodeToHeight(ms, Math.Min(px, Math.Max(info.Height, 1)), BitmapInterpolationMode.HighQuality);
+    }
+
+    /// <summary>
+    /// Decodes a picture the way the camera was held: phones store photos sideways and note the turn in EXIF, which Skia only reports.
+    /// Shrinks it to fit in px × px unless px is 0. Null when it can't be read.
+    /// </summary>
+    public static SKBitmap Upright(SKCodec codec, int px = 0)
+    {
+        int long_ = Math.Max(codec.Info.Width, codec.Info.Height);
+        float scale = px > 0 && px < long_ ? (float)px / long_ : 1;
+        if (codec.EncodedOrigin == SKEncodedOrigin.TopLeft && scale == 1) return SKBitmap.Decode(codec);
+        var size = codec.GetScaledDimensions(scale);
+        using var raw = SKBitmap.Decode(codec, new SKImageInfo(size.Width, size.Height, SKColorType.Bgra8888, codec.Info.IsOpaque ? SKAlphaType.Opaque : SKAlphaType.Premul));
+        if (raw == null) return null;
+        bool turned = codec.EncodedOrigin >= SKEncodedOrigin.LeftTop;
+        int w = Math.Max(1, (int)Math.Round((turned ? codec.Info.Height : codec.Info.Width) * scale)), h = Math.Max(1, (int)Math.Round((turned ? codec.Info.Width : codec.Info.Height) * scale));
+        // where a pixel (x, y) of the stored picture belongs, as fractions of its size: X = a·x + b·y + c, Y = d·x + e·y + f
+        var (a, b, c, d, e, f) = codec.EncodedOrigin switch
+        {
+            SKEncodedOrigin.TopRight => (-1, 0, 1, 0, 1, 0),
+            SKEncodedOrigin.BottomRight => (-1, 0, 1, 0, -1, 1),
+            SKEncodedOrigin.BottomLeft => (1, 0, 0, 0, -1, 1),
+            SKEncodedOrigin.LeftTop => (0, 1, 0, 1, 0, 0),
+            SKEncodedOrigin.RightTop => (0, -1, 1, 1, 0, 0),
+            SKEncodedOrigin.RightBottom => (0, -1, 1, -1, 0, 1),
+            SKEncodedOrigin.LeftBottom => (0, 1, 0, -1, 0, 1),
+            _ => (1, 0, 0, 0, 1, 0),
+        };
+        float sx = raw.Width, sy = raw.Height;
+        var result = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, raw.AlphaType));
+        using var canvas = new SKCanvas(result);
+        canvas.Clear(SKColors.Transparent);
+        canvas.SetMatrix(new SKMatrix(a * w / sx, b * w / sy, c * w, d * h / sx, e * h / sy, f * h, 0, 0, 1));
+        using var image = SKImage.FromBitmap(raw);
+        canvas.DrawImage(image, 0, 0, scale == 1 ? new SKSamplingOptions(SKFilterMode.Nearest) : new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), null);
+        return result;
     }
 
     public static (int w, int h) Dimensions(string file)
@@ -101,7 +142,8 @@ public static class Render
         try
         {
             using var codec = SKCodec.Create(file);
-            return codec == null ? (0, 0) : (codec.Info.Width, codec.Info.Height);
+            if (codec == null) return (0, 0);
+            return codec.EncodedOrigin >= SKEncodedOrigin.LeftTop ? (codec.Info.Height, codec.Info.Width) : (codec.Info.Width, codec.Info.Height);
         }
         catch { return (0, 0); }
     }

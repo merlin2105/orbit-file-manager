@@ -58,10 +58,10 @@ public sealed class SettingsWindow : OrbitWindow
     readonly MainWindow main;
     static AppSettings S => AppSettings.Current;
 
-    readonly RadioButton navAppearance, navIcons, navGeneral, navNetwork, navShortcuts, navAbout;
-    readonly StackPanel pageAppearance = new(), pageIcons = new(), pageGeneral = new(), pageNetwork = new(), pageShortcuts = new(), pageAbout = new();
+    readonly RadioButton navAppearance, navIcons, navView, navSidebar, navGeneral, navNetwork, navShortcuts, navAbout;
+    readonly StackPanel pageAppearance = new(), pageIcons = new(), pageView = new(), pageSidebar = new(), pageGeneral = new(), pageNetwork = new(), pageShortcuts = new(), pageAbout = new();
     readonly ScrollViewer pageScroll;
-    WrapPanel themeCards, iconCards;
+    CardGrid themeCards, iconCards;
     CheckBox translucentCheck, thumbCheck, modelThumbCheck;
     Slider transparencySlider;
     TextBlock transparencyText, keyNote, updateTitle, updateText;
@@ -75,9 +75,16 @@ public sealed class SettingsWindow : OrbitWindow
     {
         main = owner;
         Title = Loc.T("Settings");
-        Width = 780;
-        Height = 560;
-        CanResize = false;
+        // the remembered size may come from a larger screen
+        var screen = owner.Screens.ScreenFromWindow(owner);
+        var room = screen == null ? new Size(double.PositiveInfinity, double.PositiveInfinity) : screen.WorkingArea.Size.ToSize(screen.Scaling);
+        Float(Math.Min(S.SettingsWidth, room.Width - 64), Math.Min(S.SettingsHeight, room.Height - 64), 700, 440);
+        Closing += (_, _) =>
+        {
+            if (WindowState != WindowState.Normal || CardSize.Width < 1) return;
+            (S.SettingsWidth, S.SettingsHeight) = (Math.Round(CardSize.Width), Math.Round(CardSize.Height));
+            main.SaveSettingsSoon();
+        };
 
         var root = new Grid { ColumnDefinitions = new ColumnDefinitions("200,*") };
         // ---------- navigation ----------
@@ -97,6 +104,8 @@ public sealed class SettingsWindow : OrbitWindow
         }
         navAppearance = Nav("", Loc.T("Appearance"));
         navIcons = Nav("", Loc.T("Icons"));
+        navView = Nav("\ue8a9", Loc.T("View"));
+        navSidebar = Nav("\ue89f", Loc.T("Sidebar"));
         navGeneral = Nav("", Loc.T("General"));
         navNetwork = Nav("", Loc.T("Network"));
         navShortcuts = Nav("", Loc.T("Shortcuts"));
@@ -117,8 +126,8 @@ public sealed class SettingsWindow : OrbitWindow
         close.Click += (_, _) => Close();
         close.ZIndex = 2;
         right.Children.Add(close);
-        var pages = new Grid { Margin = new Thickness(28, 0, 28, 24) };
-        foreach (var p in new[] { pageAppearance, pageIcons, pageGeneral, pageNetwork, pageShortcuts, pageAbout }) pages.Children.Add(p);
+        var pages = new Grid { Margin = new Thickness(28, 0, 28, 24), MaxWidth = 1200 };
+        foreach (var p in new[] { pageAppearance, pageIcons, pageView, pageSidebar, pageGeneral, pageNetwork, pageShortcuts, pageAbout }) pages.Children.Add(p);
         pageScroll = new ScrollViewer { Margin = new Thickness(0, 48, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = pages };
         right.Children.Add(pageScroll);
         root.Children.Add(right);
@@ -126,6 +135,8 @@ public sealed class SettingsWindow : OrbitWindow
 
         BuildAppearance();
         BuildIcons();
+        BuildView();
+        BuildSidebar();
         BuildGeneral();
         BuildNetwork();
         BuildShortcuts();
@@ -133,6 +144,8 @@ public sealed class SettingsWindow : OrbitWindow
 
         switch (page)
         {
+            case "view": navView.IsChecked = true; break;
+            case "sidebar": navSidebar.IsChecked = true; break;
             case "general": navGeneral.IsChecked = true; break;
             case "network": navNetwork.IsChecked = true; break;
             case "shortcuts": navShortcuts.IsChecked = true; break;
@@ -154,11 +167,13 @@ public sealed class SettingsWindow : OrbitWindow
     {
         pageAppearance.IsVisible = ReferenceEquals(selected, navAppearance);
         pageIcons.IsVisible = ReferenceEquals(selected, navIcons);
+        pageView.IsVisible = ReferenceEquals(selected, navView);
+        pageSidebar.IsVisible = ReferenceEquals(selected, navSidebar);
         pageGeneral.IsVisible = ReferenceEquals(selected, navGeneral);
         pageNetwork.IsVisible = ReferenceEquals(selected, navNetwork);
         pageShortcuts.IsVisible = ReferenceEquals(selected, navShortcuts);
         pageAbout.IsVisible = ReferenceEquals(selected, navAbout);
-        foreach (var n in new[] { navAppearance, navIcons, navGeneral, navNetwork, navShortcuts, navAbout })
+        foreach (var n in new[] { navAppearance, navIcons, navView, navSidebar, navGeneral, navNetwork, navShortcuts, navAbout })
             if (n != null && !ReferenceEquals(n, selected)) n.IsChecked = false;
         if (ReferenceEquals(selected, navNetwork)) BuildKnownHosts();
         if (pageScroll != null) pageScroll.Offset = new Vector(0, 0);
@@ -173,7 +188,7 @@ public sealed class SettingsWindow : OrbitWindow
         p.Children.Add(Ui.H1(Loc.T("Appearance")));
         p.Children.Add(Ui.Sub(Loc.T("Changes apply instantly and are remembered.")));
         p.Children.Add(Ui.H2(Loc.T("Theme")));
-        themeCards = new WrapPanel();
+        themeCards = new CardGrid { MinItemWidth = 160 };
         p.Children.Add(themeCards);
         BuildThemeCards();
         p.Children.Add(Ui.H2(Loc.T("Window")));
@@ -214,10 +229,6 @@ public sealed class SettingsWindow : OrbitWindow
         transparencyRow.Opacity = S.Translucent ? 1 : 0.6;
         p.Children.Add(transparencyRow);
 
-        p.Children.Add(Ui.H2(Loc.T("Sidebar")));
-        p.Children.Add(SliderSetting(Loc.T("Font size"), 9, 22, 0.5, S.SidebarFontSize, " px", v => main.SetSidebarFontSize(v)));
-        p.Children.Add(SliderSetting(Loc.T("Row height"), 22, 64, 1, S.SidebarRowHeight, " px", v => main.SetSidebarRowHeight(v)));
-        p.Children.Add(Ui.Sub(Loc.T("Text size and row height of the places, bookmarks and drives in the sidebar. The shipped look is 13.5 px text in 34 px rows.")));
     }
 
     /// <summary>A labelled slider with a live value and a callback, used for the sidebar metrics.</summary>
@@ -253,7 +264,7 @@ public sealed class SettingsWindow : OrbitWindow
         {
             if (entry is string heading)
             {
-                var h = new TextBlock { Text = heading, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Margin = new Thickness(2, themeCards.Children.Count == 0 ? 0 : 6, 0, 8), Width = 520 }.Brush(TextBlock.ForegroundProperty, "SectionBrush");
+                var h = new TextBlock { Text = heading, FontSize = 12.5, FontWeight = FontWeight.SemiBold, Margin = new Thickness(2, themeCards.Children.Count == 0 ? 0 : 6, 0, 8), Classes = { "wide" } }.Brush(TextBlock.ForegroundProperty, "SectionBrush");
                 themeCards.Children.Add(h);
                 continue;
             }
@@ -262,7 +273,7 @@ public sealed class SettingsWindow : OrbitWindow
             IBrush B(string hex) => new SolidColorBrush(Color.Parse(hex));
 
             // miniature of the app in this theme
-            var preview = new Grid { Height = 84, ClipToBounds = true, ColumnDefinitions = new ColumnDefinitions("38,*") };
+            var preview = new Grid { Width = 150, Height = 84, ClipToBounds = true, ColumnDefinitions = new ColumnDefinitions("38,*") };
             var side = new StackPanel { Background = B(t.Mantle) };
             side.Children.Add(new Border { Height = 6, Width = 22, CornerRadius = new CornerRadius(3), Background = B(t.Accent), Margin = new Thickness(0, 10, 0, 6) });
             for (int i = 0; i < 4; i++)
@@ -292,7 +303,7 @@ public sealed class SettingsWindow : OrbitWindow
             preview.Children.Add(body);
 
             var stack = new StackPanel();
-            stack.Children.Add(new Border { CornerRadius = new CornerRadius(7), ClipToBounds = true, Child = preview, Margin = new Thickness(0, 0, 0, 8) });
+            stack.Children.Add(new Border { CornerRadius = new CornerRadius(7), ClipToBounds = true, Child = new Viewbox { Stretch = Stretch.Uniform, Child = preview }, Margin = new Thickness(0, 0, 0, 8) });
             var nameRow = new DockPanel();
             if (selected)
             {
@@ -306,7 +317,7 @@ public sealed class SettingsWindow : OrbitWindow
 
             var card = new Border
             {
-                Width = 166, Margin = new Thickness(0, 0, 12, 12), Padding = new Thickness(8), CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(8), CornerRadius = new CornerRadius(11),
                 BorderThickness = new Thickness(selected ? 2 : 1), Cursor = new Cursor(StandardCursorType.Hand), Child = stack, Tag = t.Name
             };
             ToolTip.SetTip(card, t.Name == Themes.WallpaperName ? "Follows your desktop: " + WallpaperTheme.Source + "\nUpdates by itself when pywal or your desktop's accent colour changes." : selected ? Loc.T("Current theme") : "Use " + t.Name);
@@ -325,7 +336,7 @@ public sealed class SettingsWindow : OrbitWindow
         p.Children.Add(Ui.H1(Loc.T("Icons")));
         p.Children.Add(Ui.Sub(Loc.T("Choose how files and folders look. Packs can also come from any freedesktop icon theme folder.")));
         p.Children.Add(Ui.H2(Loc.T("Icon pack")));
-        iconCards = new WrapPanel();
+        iconCards = new CardGrid { MinItemWidth = 230 };
         p.Children.Add(iconCards);
         BuildIconCards();
         p.Children.Add(Ui.H2(Loc.T("Previews")));
@@ -389,7 +400,7 @@ public sealed class SettingsWindow : OrbitWindow
 
             var card = new Border
             {
-                Width = 240, Margin = new Thickness(0, 0, 10, 10), Padding = new Thickness(12), CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(12), CornerRadius = new CornerRadius(11),
                 BorderThickness = new Thickness(selected ? 2 : 1), Cursor = new Cursor(StandardCursorType.Hand), Child = stack, Tag = id,
                 Opacity = problem != null && id != IconPack.Custom ? 0.55 : 1
             };
@@ -421,104 +432,20 @@ public sealed class SettingsWindow : OrbitWindow
     }
 
     // =====================================================================
-    // General
+    // View: what the file list shows, and in which order
     // =====================================================================
-    void BuildGeneral()
+    void BuildView()
     {
-        var p = pageGeneral;
-        p.Children.Add(Ui.H1(Loc.T("General")));
-        p.Children.Add(Ui.H2(Loc.T("Language")));
-        var langEn = Ui.Seg("English", "lang", (S.Language ?? "en") == "en", "en");
-        var langDe = Ui.Seg("Deutsch", "lang", S.Language == "de", "de");
-        foreach (var r in new[] { langEn, langDe }) r.Click += (s, _) => main.SetLanguage((string)((Control)s!).Tag);
-        p.Children.Add(Ui.SettingRow(Loc.T("Language"), Loc.T("Orbit restarts to apply the new language."), SegIn(langEn, langDe)));
-        p.Children.Add(Ui.H2(Loc.T("Browsing")));
-        var hidden = Ui.Check(null, S.ShowHidden);
-        hidden.Click += (_, _) => main.SetShowHidden(hidden.IsChecked == true);
-        p.Children.Add(Ui.SettingRow(Loc.T("Show hidden items"), Loc.T("Shortcut: Ctrl+H"), hidden));
-        var sumFolders = Ui.Check(null, S.SumFolderSizes);
-        sumFolders.Click += (_, _) => main.SetSumFolderSizes(sumFolders.IsChecked == true);
-        p.Children.Add(Ui.SettingRow(Loc.T("Include folder sizes in the selection total"), Loc.T("Adds the recursive size of selected folders to the “N selected · size” total — slow on big folders (pCloud, network)."), sumFolders));
-        var restore = Ui.Check(null, S.RestoreTabs);
-        restore.Click += (_, _) => { S.RestoreTabs = restore.IsChecked == true; main.SaveSettingsSoon(); };
-        p.Children.Add(Ui.SettingRow(Loc.T("Reopen my tabs at startup"), Loc.T("Otherwise Orbit starts in your Home folder."), restore));
-
-        p.Children.Add(Ui.H2(Loc.T("Settings backup")));
-        var export = Ui.Dlg(Loc.T("Export settings"));
-        export.Click += async (_, _) => await TransferSettingsAsync(false);
-        var import = Ui.Dlg(Loc.T("Import settings"));
-        import.Click += async (_, _) => await TransferSettingsAsync(true);
-        var backupDescription = Ui.Sub(Loc.T("Includes sidebar, tabs and server settings. Passwords, tokens and key files stay outside the backup."));
-        backupDescription.TextWrapping = TextWrapping.Wrap;
-        var backupActions = new WrapPanel();
-        foreach (var button in new[] { export, import })
-        {
-            button.Margin = new Thickness(0, 0, 8, 6);
-            backupActions.Children.Add(button);
-        }
-        p.Children.Add(Ui.Row(new StackPanel
-        {
-            Spacing = 8,
-            Children =
-            {
-                new TextBlock { Text = Loc.T("Settings and saved servers"), TextWrapping = TextWrapping.Wrap },
-                backupDescription,
-                backupActions,
-            },
-        }));
-
-        p.Children.Add(Ui.H2(Loc.T("System")));
-        var defFm = Ui.Check(null, SystemIntegration.IsDefault());
-        defFm.Click += async (_, _) =>
-        {
-            bool want = defFm.IsChecked == true;
-            defFm.IsEnabled = false;
-            var res = await System.Threading.Tasks.Task.Run(() => main.SetDefaultFileManager(want));
-            bool now = SystemIntegration.IsDefault();
-            defFm.IsChecked = now;
-            defFm.IsEnabled = true;
-            main.Toast(!res.ok
-                ? Loc.T("Couldn't change the default file manager") + (string.IsNullOrEmpty(res.error) ? "" : ": " + res.error)
-                : Loc.T(now ? "Orbit is now the default file manager" : "Dolphin is the default file manager again"));
-        };
-        p.Children.Add(Ui.SettingRow(Loc.T("Orbit as the default file manager"),
-            Loc.T("Makes Orbit the app for folders, the open/save dialogs of browsers and other apps (xdg-desktop-portal) and “Show in folder”. Turn it off to give all of that back to Dolphin."), defFm));
-
-        p.Children.Add(Ui.H2(Loc.T("Drag & drop")));
-        p.Children.Add(SliderSetting(Loc.T("Open a folder while hovering"), 0.5, 6, 0.25, S.SpringDelaySeconds, " s", v => main.SetSpringDelay(v)));
-        p.Children.Add(Ui.Sub(Loc.T("How long the pointer must stay on a folder during a drag before it opens (spring-loading) — in the file list, the sidebar and on tabs.")));
-
-        p.Children.Add(Ui.H2(Loc.T("Sidebar")));
-        p.Children.Add(Ui.Sub(Loc.T("Choose which sections appear in the sidebar. Places is always shown."), new Thickness(0, -4, 0, 10)));
-        sidebarRows = new StackPanel();
-        foreach (var (id, label) in MainWindow.SidebarSections)
-        {
-            var check = Ui.Check(null, main.IsSectionVisible(id));
-            var sectionId = id;
-            check.Click += (_, _) => main.SetSectionVisible(sectionId, check.IsChecked == true);
-            var dock = new DockPanel();
-            DockPanel.SetDock(check, Dock.Right);
-            dock.Children.Add(check);
-            dock.Children.Add(new TextBlock { Text = Loc.T("Show") + " " + Loc.T(label), VerticalAlignment = VerticalAlignment.Center });
-            sidebarRows.Children.Add(Ui.Row(dock, new Thickness(14, 9), new Thickness(0, 0, 0, 6)));
-        }
-        p.Children.Add(sidebarRows);
-
-        p.Children.Add(Ui.Sub(Loc.T("Your own sections: drag folders from the file list onto a section in the sidebar to pin them there."), new Thickness(0, 10, 0, 8)));
-        customSectionsPanel = new StackPanel();
-        p.Children.Add(customSectionsPanel);
-        BuildCustomSectionRows();
-        var addSectionBtn = Ui.Dlg(Loc.T("New section"));
-        addSectionBtn.Click += (_, _) => { main.AddCustomSection(); BuildCustomSectionRows(); };
-        p.Children.Add(addSectionBtn);
-
-        p.Children.Add(Ui.H2(Loc.T("View")));
+        var p = pageView;
+        p.Children.Add(Ui.H1(Loc.T("View")));
+        p.Children.Add(Ui.H2(Loc.T("Layout")));
         var vg = Ui.Seg(Loc.T("Grid"), "view", S.ViewMode == "grid", "grid");
         var vd = Ui.Seg(Loc.T("Details"), "view", S.ViewMode == "details", "details");
         var vc = Ui.Seg(Loc.T("Columns"), "view", S.ViewMode == "columns", "columns");
         var vt = Ui.Seg(Loc.T("Tree"), "view", S.ViewMode == "tree", "tree");
         foreach (var r in new[] { vg, vd, vc, vt }) r.Click += (s, _) => main.SetViewMode((string)((Control)s!).Tag);
-        p.Children.Add(Ui.SettingRow(Loc.T("Layout"), null, SegIn(vg, vd, vc, vt)));
+        p.Children.Add(Ui.SettingRow(Loc.T("Show files as"), null, SegIn(vg, vd, vc, vt)));
+        p.Children.Add(Ui.H2(Loc.T("Sorting")));
         var sn = Ui.Seg(Loc.T("Name"), "sort", S.SortBy == "name", "name");
         var sd = Ui.Seg(Loc.T("Date"), "sort", S.SortBy == "date", "date");
         var ss = Ui.Seg(Loc.T("Size"), "sort", S.SortBy == "size", "size");
@@ -535,6 +462,14 @@ public sealed class SettingsWindow : OrbitWindow
         hiddenLast.Click += (_, _) => main.SetHiddenLast(hiddenLast.IsChecked == true);
         p.Children.Add(Ui.SettingRow(Loc.T("Hidden items last"), Loc.T("Hidden files and folders come after everything else."), hiddenLast));
 
+        p.Children.Add(Ui.H2(Loc.T("What is shown")));
+        var hidden = Ui.Check(null, S.ShowHidden);
+        hidden.Click += (_, _) => main.SetShowHidden(hidden.IsChecked == true);
+        p.Children.Add(Ui.SettingRow(Loc.T("Show hidden items"), Loc.T("Shortcut: Ctrl+H"), hidden));
+        var sumFolders = Ui.Check(null, S.SumFolderSizes);
+        sumFolders.Click += (_, _) => main.SetSumFolderSizes(sumFolders.IsChecked == true);
+        p.Children.Add(Ui.SettingRow(Loc.T("Include folder sizes in the selection total"), Loc.T("Adds the recursive size of selected folders to the “N selected · size” total — slow on big folders (pCloud, network)."), sumFolders));
+        p.Children.Add(Ui.H2(Loc.T("Recently added")));
         var recentCheck = Ui.Check(null, S.ShowRecentAdded);
         Control recentWindowRow = null, recentSubRow = null;
         recentCheck.Click += (_, _) =>
@@ -576,12 +511,115 @@ public sealed class SettingsWindow : OrbitWindow
         recentSubRow.Opacity = S.ShowRecentAdded ? 1 : 0.6;
         p.Children.Add(recentSubRow);
 
+        p.Children.Add(Ui.H2(Loc.T("Git")));
         var gitCheck = Ui.Check(null, S.ShowGitStatus);
         gitCheck.Click += (_, _) => main.SetShowGitStatus(gitCheck.IsChecked == true);
         p.Children.Add(Ui.SettingRow(
             Loc.T("Show Git status"),
             Loc.T("Shows the current branch and coloured status dots on files and folders inside Git repositories. Works locally — no GitHub login needed."),
             gitCheck, GitInfoButton()));
+    }
+
+    // =====================================================================
+    // Sidebar
+    // =====================================================================
+    void BuildSidebar()
+    {
+        var p = pageSidebar;
+        p.Children.Add(Ui.H1(Loc.T("Sidebar")));
+        p.Children.Add(Ui.H2(Loc.T("Sections")));
+        p.Children.Add(Ui.Sub(Loc.T("Choose which sections appear in the sidebar. Places is always shown."), new Thickness(0, -4, 0, 10)));
+        sidebarRows = new StackPanel();
+        foreach (var (id, label) in MainWindow.SidebarSections)
+        {
+            var check = Ui.Check(null, main.IsSectionVisible(id));
+            var sectionId = id;
+            check.Click += (_, _) => main.SetSectionVisible(sectionId, check.IsChecked == true);
+            var dock = new DockPanel();
+            DockPanel.SetDock(check, Dock.Right);
+            dock.Children.Add(check);
+            dock.Children.Add(new TextBlock { Text = Loc.T(label), VerticalAlignment = VerticalAlignment.Center });
+            sidebarRows.Children.Add(Ui.Row(dock, new Thickness(14, 9), new Thickness(0, 0, 0, 6)));
+        }
+        p.Children.Add(sidebarRows);
+
+        p.Children.Add(Ui.H2(Loc.T("Your own sections")));
+        p.Children.Add(Ui.Sub(Loc.T("Your own sections: drag folders from the file list onto a section in the sidebar to pin them there."), new Thickness(0, -4, 0, 8)));
+        customSectionsPanel = new StackPanel();
+        p.Children.Add(customSectionsPanel);
+        BuildCustomSectionRows();
+        var addSectionBtn = Ui.Dlg(Loc.T("New section"));
+        addSectionBtn.Click += (_, _) => { main.AddCustomSection(); BuildCustomSectionRows(); };
+        p.Children.Add(addSectionBtn);
+
+        p.Children.Add(Ui.H2(Loc.T("Size")));
+        p.Children.Add(SliderSetting(Loc.T("Font size"), 9, 22, 0.5, S.SidebarFontSize, " px", v => main.SetSidebarFontSize(v)));
+        p.Children.Add(SliderSetting(Loc.T("Row height"), 22, 64, 1, S.SidebarRowHeight, " px", v => main.SetSidebarRowHeight(v)));
+        p.Children.Add(Ui.Sub(Loc.T("Text size and row height of the places, bookmarks and drives in the sidebar. The shipped look is 13.5 px text in 34 px rows.")));
+    }
+
+    // =====================================================================
+    // General
+    // =====================================================================
+    void BuildGeneral()
+    {
+        var p = pageGeneral;
+        p.Children.Add(Ui.H1(Loc.T("General")));
+        p.Children.Add(Ui.H2(Loc.T("Language")));
+        var langEn = Ui.Seg("English", "lang", (S.Language ?? "en") == "en", "en");
+        var langDe = Ui.Seg("Deutsch", "lang", S.Language == "de", "de");
+        foreach (var r in new[] { langEn, langDe }) r.Click += (s, _) => main.SetLanguage((string)((Control)s!).Tag);
+        p.Children.Add(Ui.SettingRow(Loc.T("Language"), Loc.T("Orbit restarts to apply the new language."), SegIn(langEn, langDe)));
+        p.Children.Add(Ui.H2(Loc.T("Startup")));
+        var restore = Ui.Check(null, S.RestoreTabs);
+        restore.Click += (_, _) => { S.RestoreTabs = restore.IsChecked == true; main.SaveSettingsSoon(); };
+        p.Children.Add(Ui.SettingRow(Loc.T("Reopen my tabs at startup"), Loc.T("Otherwise Orbit starts in your Home folder."), restore));
+
+        p.Children.Add(Ui.H2(Loc.T("System")));
+        var defFm = Ui.Check(null, SystemIntegration.IsDefault());
+        defFm.Click += async (_, _) =>
+        {
+            bool want = defFm.IsChecked == true;
+            defFm.IsEnabled = false;
+            var res = await System.Threading.Tasks.Task.Run(() => main.SetDefaultFileManager(want));
+            bool now = SystemIntegration.IsDefault();
+            defFm.IsChecked = now;
+            defFm.IsEnabled = true;
+            main.Toast(!res.ok
+                ? Loc.T("Couldn't change the default file manager") + (string.IsNullOrEmpty(res.error) ? "" : ": " + res.error)
+                : Loc.T(now ? "Orbit is now the default file manager" : "Dolphin is the default file manager again"));
+        };
+        p.Children.Add(Ui.SettingRow(Loc.T("Orbit as the default file manager"),
+            Loc.T("Makes Orbit the app for folders, the open/save dialogs of browsers and other apps (xdg-desktop-portal) and “Show in folder”. Turn it off to give all of that back to Dolphin."), defFm));
+
+        p.Children.Add(Ui.H2(Loc.T("Drag & drop")));
+        p.Children.Add(SliderSetting(Loc.T("Open a folder while hovering"), 0.5, 6, 0.25, S.SpringDelaySeconds, " s", v => main.SetSpringDelay(v)));
+        p.Children.Add(Ui.Sub(Loc.T("How long the pointer must stay on a folder during a drag before it opens (spring-loading) — in the file list, the sidebar and on tabs.")));
+
+        p.Children.Add(Ui.H2(Loc.T("Settings backup")));
+        var export = Ui.Dlg(Loc.T("Export settings"));
+        export.Click += async (_, _) => await TransferSettingsAsync(false);
+        var import = Ui.Dlg(Loc.T("Import settings"));
+        import.Click += async (_, _) => await TransferSettingsAsync(true);
+        var backupDescription = Ui.Sub(Loc.T("Includes sidebar, tabs and server settings. Passwords, tokens and key files stay outside the backup."));
+        backupDescription.TextWrapping = TextWrapping.Wrap;
+        var backupActions = new WrapPanel();
+        foreach (var button in new[] { export, import })
+        {
+            button.Margin = new Thickness(0, 0, 8, 6);
+            backupActions.Children.Add(button);
+        }
+        p.Children.Add(Ui.Row(new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                new TextBlock { Text = Loc.T("Settings and saved servers"), TextWrapping = TextWrapping.Wrap },
+                backupDescription,
+                backupActions,
+            },
+        }));
+
     }
 
     /// <summary>The "i" next to "Show Git status": what each dot colour means.</summary>

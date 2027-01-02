@@ -21,7 +21,7 @@ static class SystemIntegration
     static string OrbitExe => Environment.ProcessPath ?? "orbit";
 
     static string PortalPath => Path.Combine(DataHome, "xdg-desktop-portal/portals/orbit.portal");
-    static string PortalConfPath => Path.Combine(ConfigHome, "xdg-desktop-portal/portals.conf");
+    static string PortalConfDir => Path.Combine(ConfigHome, "xdg-desktop-portal");
     static string DbusServicePath => Path.Combine(DataHome, "dbus-1/services/org.freedesktop.impl.portal.desktop.orbit.service");
     static string FileManager1ServicePath => Path.Combine(DataHome, "dbus-1/services/org.freedesktop.FileManager1.service");
     static string DesktopFilePath => Path.Combine(DataHome, "applications", DesktopId);
@@ -32,8 +32,7 @@ static class SystemIntegration
         try
         {
             if (!File.Exists(PortalPath) || !File.Exists(DbusServicePath)) return false;
-            if (!File.Exists(PortalConfPath)) return false;
-            if (!File.ReadAllText(PortalConfPath).Contains(PortalLine)) return false;
+            if (ConfIn(PortalConfDir) is not { } conf || !File.ReadLines(conf).Any(IsPortalLine)) return false;
             return RunOut("xdg-mime", "query", "default", "inode/directory").Trim() == DesktopId;
         }
         catch { return false; }
@@ -96,37 +95,93 @@ static class SystemIntegration
             "Categories=System;FileTools;FileManager;Utility;\nMimeType=inode/directory;\nKeywords=files;folders;explorer;browser;\nStartupWMClass=orbit\n");
     }
 
-    /// <summary>Adds or removes our FileChooser line in ~/.config/xdg-desktop-portal/portals.conf, keeping the rest.</summary>
+    // The portal reads one file only: the first it finds, in your folder before the system's, and "<desktop>-portals.conf"
+    // before "portals.conf". What that file doesn't list is not looked up elsewhere, so ours has to repeat the desktop's defaults.
+    static string[] Desktops => (Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").ToLowerInvariant().Split(':', StringSplitOptions.RemoveEmptyEntries);
+
+    static string ConfIn(string dir) =>
+        Desktops.Select(d => d + "-portals.conf").Append("portals.conf").Select(n => Path.Combine(dir, n)).FirstOrDefault(File.Exists);
+
+    static IEnumerable<string> SystemConfDirs()
+    {
+        static string[] Dirs(string variable, string fallback) => (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } v ? v : fallback).Split(':', StringSplitOptions.RemoveEmptyEntries);
+        return Dirs("XDG_CONFIG_DIRS", "/etc/xdg").Append("/etc").Append(DataHome).Concat(Dirs("XDG_DATA_DIRS", "/usr/local/share:/usr/share")).Append("/usr/share")
+            .Select(d => Path.Combine(d, "xdg-desktop-portal"));
+    }
+
+    const string Mark = "# Made by Orbit from the desktop's own defaults ", Kept = "#orbit# ";
+
+    static bool IsPortalLine(string line) => line.Trim().TrimEnd(';') == PortalLine;
+    static string Hash(string text) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16];
+
+    /// <summary>"orbit --portal-conf on|off|update" for the install scripts, so they set up the same as the switch in Settings.</summary>
+    public static int PortalConf(string mode)
+    {
+        try
+        {
+            if (mode != "update") EnsurePortalConf(mode == "on");
+            else if (RemoveOldConf()) { EnsurePortalConf(true); RestartPortal(); }
+            return 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+    }
+
+    /// <summary>Earlier versions wrote a file that forced KDE's portals on every desktop. True when it was there.</summary>
+    static bool RemoveOldConf()
+    {
+        var old = Path.Combine(PortalConfDir, "portals.conf");
+        if (!File.Exists(old) || File.ReadAllText(old).Trim() is not ("[preferred]\ndefault=kde;gtk;\n" + PortalLine + ";" or "[preferred]\n" + PortalLine + ";\ndefault=kde;gtk;")) return false;
+        File.Delete(old);
+        return true;
+    }
+
+    /// <summary>Makes Orbit the file dialog in the portal configuration, or takes only that back. Everything else stays as it is.</summary>
     static void EnsurePortalConf(bool on)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(PortalConfPath)!);
-        string text = File.Exists(PortalConfPath) ? File.ReadAllText(PortalConfPath) : "";
-        var lines = text.Replace("\r", "").Split('\n').ToList();
-        lines.RemoveAll(l => l.Trim().StartsWith("org.freedesktop.impl.portal.FileChooser=", StringComparison.Ordinal));
+        RemoveOldConf();
         if (on)
         {
-            int idx = lines.FindIndex(l => l.Trim() == "[preferred]");
-            if (idx < 0)
+            Directory.CreateDirectory(PortalConfDir);
+            if (ConfIn(PortalConfDir) is { } own)
             {
-                if (lines.Count > 0 && lines[^1].Trim().Length > 0) lines.Add("");
-                lines.Add("[preferred]");
-                idx = lines.Count - 1;
+                if (!File.ReadLines(own).Any(IsPortalLine)) File.WriteAllText(own, WithOrbit(File.ReadAllText(own)));
+                return;
             }
-            if (!lines.Any(l => l.Trim().StartsWith("default=", StringComparison.Ordinal)))
-                lines.Insert(idx + 1, "default=kde;gtk;");
-            idx = lines.FindIndex(l => l.Trim() == "[preferred]");
-            lines.Insert(idx + 1, PortalLine + ";");
-        }
-        while (lines.Count > 0 && lines[0].Trim().Length == 0) lines.RemoveAt(0);
-        while (lines.Count > 0 && lines[^1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
-        string result = string.Join("\n", lines);
-        if (!on && (result.Length == 0 || result == "[preferred]\ndefault=kde;gtk;" || result == "[preferred]"))
-        {
-            TryDelete(PortalConfPath);
+            if (Desktops.Length > 0) Write(Desktops[0] + "-portals.conf", SystemConfDirs().Select(ConfIn).FirstOrDefault(f => f != null));
+            else // installed from outside the desktop (SSH): for every desktop that is there
+                foreach (var f in SystemConfDirs().Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*portals.conf")).DistinctBy(Path.GetFileName)) Write(Path.GetFileName(f), f);
             return;
+
+            void Write(string name, string defaults)
+            {
+                var text = WithOrbit(defaults != null ? File.ReadAllText(defaults) : "");
+                File.WriteAllText(Path.Combine(PortalConfDir, name), Mark + Hash(text) + "\n" + text);
+            }
         }
-        if (result.Length == 0) { TryDelete(PortalConfPath); return; }
-        File.WriteAllText(PortalConfPath, result + "\n");
+        if (!Directory.Exists(PortalConfDir)) return;
+        foreach (var file in Directory.GetFiles(PortalConfDir, "*portals.conf"))
+        {
+            var text = File.ReadAllText(file);
+            if (!text.Split('\n').Any(IsPortalLine)) continue;
+            if (text.StartsWith(Mark, StringComparison.Ordinal))
+            {
+                int end = text.IndexOf('\n');
+                var body = text[(end + 1)..];
+                if (text[Mark.Length..end] == Hash(body)) { File.Delete(file); continue; }
+                text = body; // you changed it since: keep that
+            }
+            File.WriteAllText(file, string.Join('\n', text.Split('\n').Where(l => !IsPortalLine(l)).Select(l => l.StartsWith(Kept, StringComparison.Ordinal) ? l[Kept.Length..] : l)));
+        }
+    }
+
+    static string WithOrbit(string text)
+    {
+        var lines = text.Split('\n')
+            .Select(l => l.Split('=')[0].Trim() == PortalLine.Split('=')[0] ? Kept + l : l).ToList();
+        int at = lines.FindIndex(l => l.Trim() == "[preferred]");
+        if (at < 0) { lines.Insert(0, "[preferred]"); at = 0; }
+        lines.Insert(at + 1, PortalLine + ";");
+        return string.Join('\n', lines);
     }
 
     public static void RestartPortal()

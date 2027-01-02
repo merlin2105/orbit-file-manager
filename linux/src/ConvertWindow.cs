@@ -22,7 +22,7 @@ public sealed class ConvertWindow : OrbitWindow
     readonly string ffmpeg;
     Converter.Format chosen;
     int maxSide;
-    CancellationTokenSource estimateCts;
+    CancellationTokenSource estimateCts, convertCts;
     readonly Dictionary<string, TextBlock> savingLabels = new();
     readonly Dictionary<string, long> estimates = new();
     bool running;
@@ -32,7 +32,7 @@ public sealed class ConvertWindow : OrbitWindow
     readonly TextBlock qualityText, savingText, statusText;
     readonly Border savingChip;
     readonly DockPanel qualityRow;
-    readonly Button convertBtn;
+    readonly Button convertBtn, closeBtn;
 
     public ConvertWindow(MainWindow owner, List<string> paths)
     {
@@ -44,6 +44,7 @@ public sealed class ConvertWindow : OrbitWindow
         Width = 720;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
+        Closed += (_, _) => { estimateCts?.Cancel(); convertCts?.Cancel(); };
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !running) Close(); };
 
         var root = new StackPanel();
@@ -121,11 +122,11 @@ public sealed class ConvertWindow : OrbitWindow
         statusText = new TextBlock { Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center }.Brush(TextBlock.ForegroundProperty, "MutedBrush");
         body.Children.Add(statusText);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0), Spacing = 10 };
-        var close = Ui.Dlg(Loc.T("Close"));
-        close.Click += (_, _) => { if (!running) Close(); };
+        closeBtn = Ui.Dlg(Loc.T("Close"));
+        closeBtn.Click += (_, _) => { if (running) convertCts.Cancel(); else Close(); };
         convertBtn = Ui.Dlg(Loc.T("Convert"), true);
         convertBtn.Click += (_, _) => Convert_Click();
-        buttons.Children.Add(close);
+        buttons.Children.Add(closeBtn);
         buttons.Children.Add(convertBtn);
         body.Children.Add(buttons);
         root.Children.Add(body);
@@ -200,6 +201,7 @@ public sealed class ConvertWindow : OrbitWindow
         estimateCts?.Cancel();
         var cts = new CancellationTokenSource();
         estimateCts = cts;
+        try { await Task.Delay(300, cts.Token); } catch (OperationCanceledException) { return; } // the slider is still moving
         var src = files[0];
         long before;
         try { before = new FileInfo(src).Length; } catch { return; }
@@ -209,7 +211,7 @@ public sealed class ConvertWindow : OrbitWindow
             savingLabels[f.Id].Text = "…";
             try
             {
-                var size = await Task.Run(() => (long)Converter.EncodeImage(src, f, q, side).Length, cts.Token);
+                var size = await Task.Run(() => (long)Converter.EncodeImage(src, f, q, side, cts.Token).Length, cts.Token);
                 if (cts.IsCancellationRequested) return;
                 estimates[f.Id] = size;
                 long pct = before > 0 ? (size - before) * 100 / before : 0;
@@ -239,6 +241,9 @@ public sealed class ConvertWindow : OrbitWindow
         if (running) return;
         running = true;
         convertBtn.IsEnabled = false;
+        closeBtn.Content = Loc.T("Cancel");
+        convertCts = new CancellationTokenSource();
+        var ct = convertCts.Token;
         var fmt = chosen;
         int q = (int)qualitySlider.Value, side = maxSide;
         long before = 0, after = 0;
@@ -254,12 +259,13 @@ public sealed class ConvertWindow : OrbitWindow
             {
                 if (kind == "image")
                 {
-                    var bytes = await Task.Run(() => Converter.EncodeImage(src, fmt, q, side));
-                    await File.WriteAllBytesAsync(dest, bytes);
+                    var bytes = await Task.Run(() => Converter.EncodeImage(src, fmt, q, side, ct), ct);
+                    try { await File.WriteAllBytesAsync(dest, bytes, ct); }
+                    catch { try { File.Delete(dest); } catch { } throw; }
                 }
                 else
                 {
-                    var err = await Converter.RunFfmpegAsync(ffmpeg, src, dest, fmt);
+                    var err = await Converter.RunFfmpegAsync(ffmpeg, src, dest, fmt, ct);
                     if (err != null) { errors.Add($"{Path.GetFileName(src)}: {err}"); continue; }
                 }
                 before += new FileInfo(src).Length;
@@ -267,12 +273,15 @@ public sealed class ConvertWindow : OrbitWindow
                 ok++;
                 lastOut = dest;
             }
+            catch (OperationCanceledException) { break; }
             catch (Exception ex) { errors.Add($"{Path.GetFileName(src)}: {ex.Message}"); }
         }
         running = false;
         convertBtn.IsEnabled = true;
+        closeBtn.Content = Loc.T("Close");
         var pct = before > 0 ? (after - before) * 100 / before : 0;
         statusText.Text = (ok > 0 ? $"Converted {ok} file{(ok == 1 ? "" : "s")} · {Fmt.Size(before)} → {Fmt.Size(after)} ({(pct <= 0 ? "−" + (-pct) : "+" + pct)}%)" : "Nothing was converted.")
+                          + (ct.IsCancellationRequested ? " " + Loc.T("Cancelled") : "")
                           + (errors.Count > 0 ? "\n" + string.Join("\n", errors.Take(3)) : "");
         if (lastOut != null) main.ShowInOrbit(lastOut);
     }

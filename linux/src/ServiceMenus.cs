@@ -196,9 +196,18 @@ public static class ServiceMenus
         bool have = false;
         void Flush() { if (have) { args.Add(sb.ToString()); sb.Clear(); have = false; } }
         string first = paths.Count > 0 ? paths[0] : "";
+        // file names inside a script ("sh -c '… %f'") go in as environment variables: pasted into the text, a name
+        // like "a$(command).png" would be executed
+        var env = new Dictionary<string, string>();
         string firstUri = paths.Count > 0 ? IconService.FileUri(paths[0]) : "";
-        foreach (var tok in tokens)
+        for (int t = 0; t < tokens.Count; t++)
         {
+            var tok = tokens[t];
+            if (IsShellScript(tokens, t))
+            {
+                args.Add(FillScript(tok, a, paths, env));
+                continue;
+            }
             for (int i = 0; i < tok.Length; i++)
             {
                 char c = tok[i];
@@ -223,6 +232,7 @@ public static class ServiceMenus
         if (args.Count == 0) return null;
         var psi = new ProcessStartInfo(args[0]) { UseShellExecute = false };
         for (int i = 1; i < args.Count; i++) psi.ArgumentList.Add(args[i]);
+        foreach (var (k, v) in env) psi.Environment[k] = v;
         try
         {
             var firstPath = paths.Count > 0 ? paths[0] : null;
@@ -231,6 +241,59 @@ public static class ServiceMenus
         }
         catch { }
         return psi;
+    }
+
+    static readonly HashSet<string> Shells = new(StringComparer.Ordinal) { "sh", "bash", "dash", "zsh", "ksh", "fish" };
+
+    /// <summary>True for the script in "sh -c SCRIPT", also behind env, sudo, a terminal and the like.</summary>
+    static bool IsShellScript(List<string> tokens, int t)
+    {
+        if (t < 2 || !tokens[t - 1].StartsWith('-') || tokens[t - 1].StartsWith("--") || !tokens[t - 1].EndsWith('c')) return false;
+        int shell = t - 2;
+        while (shell > 0 && tokens[shell].StartsWith('-')) shell--;
+        return Shells.Contains(Path.GetFileName(tokens[shell]));
+    }
+
+    static string FillScript(string script, Action a, IList<string> paths, Dictionary<string, string> env)
+    {
+        var sb = new StringBuilder();
+        char quote = '\0';
+        string Var(string name, string value)
+        {
+            env[name] = value;
+            return quote switch { '"' => "$" + name, '\'' => "'\"$" + name + "\"'", _ => "\"$" + name + "\"" };
+        }
+        // in double quotes, a following letter must not become part of the variable's name
+        string Many(string name, Func<string, string> value) => string.Join(" ", paths.Select((p, n) => Var(name + n + "_", value(p))));
+        for (int i = 0; i < script.Length; i++)
+        {
+            char c = script[i];
+            if (c == '%' && i + 1 < script.Length)
+            {
+                char code = script[++i];
+                char next = i + 1 < script.Length ? script[i + 1] : ' ';
+                string put = code switch
+                {
+                    'f' => paths.Count > 0 ? Var("ORBIT_FILE", paths[0]) : "",
+                    'u' => paths.Count > 0 ? Var("ORBIT_URL", IconService.FileUri(paths[0])) : "",
+                    'F' => Many("ORBIT_FILE", p => p),
+                    'U' => Many("ORBIT_URL", IconService.FileUri),
+                    'c' => Var("ORBIT_LABEL", a.Label ?? ""),
+                    'k' => Var("ORBIT_DESKTOP_FILE", a.File ?? ""),
+                    'i' => string.IsNullOrEmpty(a.Icon) ? "" : "--icon " + Var("ORBIT_ICON", a.Icon),
+                    '%' => "%",
+                    _ => "",
+                };
+                if (quote == '"' && put.Length > 1 && (char.IsAsciiLetterOrDigit(next) || next == '_')) put += "\"\"";
+                sb.Append(put);
+                continue;
+            }
+            sb.Append(c);
+            if (c == '\\' && quote != '\'' && i + 1 < script.Length && script[i + 1] != '%') sb.Append(script[++i]);
+            else if (quote == '\0' && c is '"' or '\'' && quote == '\0') quote = c;
+            else if (c == quote) quote = '\0';
+        }
+        return sb.ToString();
     }
 
     /// <summary>Runs the action on these paths; returns an error message or null.</summary>

@@ -242,10 +242,9 @@ public sealed class BatchRenameDialog : OrbitWindow
     void Apply()
     {
         var plan = Plan().ToList();
-        int ok = 0, failed = 0;
-        string firstError = null;
+        int failed = 0;
         var taken = new HashSet<string>(StringComparer.Ordinal);
-        var donePairs = new List<(string from, string to)>();
+        var wanted = new List<(string from, string to)>();
         foreach (var (f, oldName, newName) in plan)
         {
             if (newName == oldName) continue;
@@ -254,31 +253,19 @@ public sealed class BatchRenameDialog : OrbitWindow
             try { dir = Path.GetDirectoryName(f.FullPath); } catch { dir = null; }
             if (string.IsNullOrEmpty(dir)) { failed++; continue; }
             var dest = Path.Combine(dir, newName);
-            if (taken.Contains(dest)) { failed++; continue; }
-            try
-            {
-                if (File.Exists(dest) || Directory.Exists(dest))
-                {
-                    // case-only rename on a case-insensitive file system: allow when it's the same file
-                    var a = Path.GetFullPath(f.FullPath);
-                    var b = Path.GetFullPath(dest);
-                    if (!string.Equals(a, b, StringComparison.Ordinal)) { failed++; continue; }
-                }
-                File.Move(f.FullPath, dest);
-                donePairs.Add((f.FullPath, dest));
-                taken.Add(dest);
-                ok++;
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                firstError ??= ex.Message;
-            }
+            if (!taken.Add(dest)) { failed++; continue; }
+            wanted.Add((f.FullPath, dest));
         }
+        var (done, steps, errors) = FileOps.RenameAll(wanted);
+        int ok = done.Count;
+        failed += errors.Count;
+        var firstError = errors.FirstOrDefault();
         Close();
-        if (donePairs.Count > 0)
-            UndoStack.Push(Loc.T("Rename multiple items"), () => UndoStack.MoveBackAll(donePairs));
-        if (ok > 0) main.RefreshAfterBatchRename();
+        if (ok > 0)
+        {
+            UndoStack.Push(Loc.T("Rename multiple items"), () => UndoStack.RenameBackAll(done));
+            main.RefreshAfterBatchRename(steps);
+        }
         string msg = string.Format(Loc.T("{0} renamed"), ok.ToString("N0"));
         if (failed > 0) msg += "  ·  " + Loc.T("Couldn't rename some items:") + " " + (firstError ?? failed.ToString());
         main.Toast(msg);

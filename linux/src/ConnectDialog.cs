@@ -108,7 +108,7 @@ public sealed class ConnectDialog : OrbitWindow
     }
 
     /// <summary>Password prompt for a server (optionally asking for the username too).</summary>
-    public ConnectDialog(Window owner, string title, string msg, bool askUser = false, string user = null)
+    public ConnectDialog(Window owner, string title, string msg, bool askUser = false, string user = null, bool kept = false)
     {
         passwordOnly = true;
         BuildUi(title);
@@ -119,7 +119,7 @@ public sealed class ConnectDialog : OrbitWindow
         passwordPanel.IsVisible = true;
         userPanel.IsVisible = askUser;
         userBox.Text = user ?? Environment.UserName;
-        pwLabel.Text = Loc.T(askUser ? "Password (not saved)" : "Password or key passphrase (not saved)");
+        pwLabel.Text = Loc.T(kept ? "Password (saved in the system keyring)" : askUser ? "Password (not saved)" : "Password or key passphrase (not saved)");
         Opened += (_, _) => { if (askUser && string.IsNullOrEmpty(user)) userBox.Focus(); else pwBox.Focus(); };
     }
 
@@ -580,6 +580,7 @@ public sealed class ConnectDialog : OrbitWindow
         keyPanel.IsVisible = p == "sftp";
         passwordPanel.IsVisible = true;
         httpsCheck.IsVisible = p == "webdav";
+        pwLabel.Text = Loc.T(p == "smb" ? "Password (saved in the system keyring)" : "Password (not saved)");
         pathLabel.Text = Loc.T(p switch { "smb" => "Share and folder (e.g. media/movies)", "sftp" => "Folder (blank = home folder)", _ => "Path on server (optional)" });
         protoHint.Text = Loc.T(p switch
         {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using SkiaSharp;
 
@@ -56,23 +57,26 @@ public static class Converter
     // ---------------------------------------------------------------------
     // Images
     // ---------------------------------------------------------------------
-    static SKBitmap Decode(string src)
+    static SKBitmap Decode(string src, CancellationToken ct)
     {
-        var bmp = SKBitmap.Decode(src);
-        if (bmp != null) return bmp;
+        using (var codec = SKCodec.Create(src))
+            if (codec != null && Render.Upright(codec) is { } bmp) return bmp;
         // formats Skia can't read (HEIC, AVIF, some TIFFs): let ffmpeg turn them into PNG first
         var ff = FindFfmpeg();
         if (ff != null)
         {
-            var png = IconService.RunBytes(ff, new[] { "-v", "error", "-i", src, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-" }, 30000);
+            var png = IconService.RunBytes(ff, new[] { "-v", "error", "-i", src, "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-" }, 30000, ct);
+            ct.ThrowIfCancellationRequested();
             if (png is { Length: > 0 }) return SKBitmap.Decode(png);
         }
         throw new InvalidDataException("This picture's format can't be read here.");
     }
 
-    public static byte[] EncodeImage(string src, Format fmt, int quality, int maxSide)
+    public static byte[] EncodeImage(string src, Format fmt, int quality, int maxSide, CancellationToken ct = default)
     {
-        using var original = Decode(src);
+        ct.ThrowIfCancellationRequested();
+        using var original = Decode(src, ct);
+        ct.ThrowIfCancellationRequested();
         SKBitmap frame = original;
         if (maxSide > 0 && Math.Max(original.Width, original.Height) > maxSide)
         {
@@ -96,7 +100,7 @@ public static class Converter
                 case "png": return image.Encode(SKEncodedImageFormat.Png, 100).ToArray();
                 case "tiff" or "bmp" or "gif":
                     var png = image.Encode(SKEncodedImageFormat.Png, 100).ToArray();
-                    return Transcode(png, fmt.Id) ?? throw new NotSupportedException($"{fmt.Label} needs ImageMagick or ffmpeg — install one of them to convert to {fmt.Label}.");
+                    return Transcode(png, fmt.Id, ct) ?? throw new NotSupportedException($"{fmt.Label} needs ImageMagick or ffmpeg — install one of them to convert to {fmt.Label}.");
                 default: throw new NotSupportedException(fmt.Label);
             }
         }
@@ -107,34 +111,37 @@ public static class Converter
     }
 
     /// <summary>PNG bytes → TIFF / BMP / GIF through ImageMagick (preferred) or ffmpeg.</summary>
-    static byte[] Transcode(byte[] png, string id)
+    static byte[] Transcode(byte[] png, string id, CancellationToken ct)
     {
         var magick = IconService.Which("magick") ?? IconService.Which("convert");
         if (magick != null)
         {
             var args = id == "tiff" ? new[] { "png:-", "-compress", "zip", "tiff:-" } : new[] { "png:-", id + ":-" };
-            var r = Pipe(magick, args, png);
+            var r = Pipe(magick, args, png, ct);
             if (r is { Length: > 0 }) return r;
         }
+        ct.ThrowIfCancellationRequested();
         var ff = FindFfmpeg();
         if (ff != null)
         {
             var codec = id switch { "tiff" => "tiff", "bmp" => "bmp", _ => "gif" };
             var extra = id == "gif" ? new[] { "-vf", "split[a][b];[a]palettegen[p];[b][p]paletteuse" } : Array.Empty<string>();
             var args = new[] { "-v", "error", "-f", "png_pipe", "-i", "-" }.Concat(extra).Concat(new[] { "-frames:v", "1", "-c:v", codec, "-f", "image2pipe", "-" });
-            var r = Pipe(ff, args, png);
+            var r = Pipe(ff, args, png, ct);
             if (r is { Length: > 0 }) return r;
         }
+        ct.ThrowIfCancellationRequested();
         return null;
     }
 
-    static byte[] Pipe(string exe, IEnumerable<string> args, byte[] input)
+    static byte[] Pipe(string exe, IEnumerable<string> args, byte[] input, CancellationToken ct)
     {
         try
         {
             var psi = new ProcessStartInfo(exe) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             foreach (var a in args) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi)!;
+            using var stop = ct.Register(() => { try { p.Kill(true); } catch { } });
             p.StandardError.BaseStream.CopyToAsync(Stream.Null);
             using var ms = new MemoryStream();
             var copy = p.StandardOutput.BaseStream.CopyToAsync(ms);
@@ -152,9 +159,10 @@ public static class Converter
     // ---------------------------------------------------------------------
     public static string FindFfmpeg() => IconService.Which("ffmpeg");
 
+    // (yuv420p needs an even width and height)
     static string[] FfmpegArgs(Format f) => f.Id switch
     {
-        "mp4" => new[] { "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart" },
+        "mp4" => new[] { "-vf", "scale=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart" },
         "webm" => new[] { "-c:v", "libvpx-vp9", "-crf", "33", "-b:v", "0", "-row-mt", "1", "-c:a", "libopus", "-b:a", "128k" },
         "gifv" => new[] { "-vf", "fps=12,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse", "-an" },
         "mp3v" or "mp3" => new[] { "-vn", "-c:a", "libmp3lame", "-q:a", "2" },
@@ -164,16 +172,18 @@ public static class Converter
         _ => throw new NotSupportedException(f.Label)
     };
 
-    public static async Task<string> RunFfmpegAsync(string ffmpeg, string src, string dest, Format f)
+    public static async Task<string> RunFfmpegAsync(string ffmpeg, string src, string dest, Format f, CancellationToken ct = default)
     {
         var psi = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
         foreach (var a in new[] { "-hide_banner", "-loglevel", "error", "-y", "-i", src }.Concat(FfmpegArgs(f)).Append(dest)) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
+        using var stop = ct.Register(() => { try { p.Kill(true); } catch { } });
         var err = await p.StandardError.ReadToEndAsync();
         await p.WaitForExitAsync();
         if (p.ExitCode != 0)
         {
             try { File.Delete(dest); } catch { }
+            ct.ThrowIfCancellationRequested();
             return err.Split('\n', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim() ?? $"ffmpeg exited with code {p.ExitCode}";
         }
         return null;

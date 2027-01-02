@@ -80,9 +80,10 @@ public partial class MainWindow
         CommitAnyRename();
         Tabs.Clear();
         current = null;
-        int active = Math.Clamp(w.ActiveIndex, 0, valid.Count - 1);
-        for (int i = 0; i < valid.Count; i++)
-            AddTab(valid[i], activate: i == active);
+        // folders that are gone are left out, so the remembered tab may have moved to the front
+        int active = Math.Clamp(w.Tabs.Take(w.ActiveIndex).Count(LocationExists), 0, valid.Count - 1);
+        foreach (var p in valid) Tabs.Add(new TabState { Path = Norm(p) });
+        SwitchTo(Tabs[active]);
         if (!string.IsNullOrEmpty(w.SplitPath) && LocationExists(w.SplitPath))
             OpenSplit(w.SplitPath);
         else if (SplitHost.IsVisible)

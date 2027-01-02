@@ -20,6 +20,7 @@ public partial class MainWindow
     FileSystemWatcher splitWatcher;
     DispatcherTimer splitDebounce;
     int splitVersion;
+    bool splitLoading;
     Point? splitDragStart;
     FileItem splitDragItem;
     PointerPressedEventArgs splitPress;
@@ -94,7 +95,7 @@ public partial class MainWindow
     }
 
     void SplitClose_Click(object sender, RoutedEventArgs e) => CloseSplit();
-    void SplitRefresh_Click(object sender, RoutedEventArgs e) => LoadSplit();
+    void SplitRefresh_Click(object sender, RoutedEventArgs e) => LoadSplit(keepSelection: true);
 
     void SplitBack_Click(object sender, RoutedEventArgs e)
     {
@@ -132,7 +133,7 @@ public partial class MainWindow
     }
 
     // ---------- loading ----------
-    async void LoadSplit(string select = null)
+    async void LoadSplit(string select = null, bool keepSelection = false)
     {
         ClearFolderComparison();
         if (!SplitOpen) return;
@@ -146,18 +147,34 @@ public partial class MainWindow
         SplitEmpty.Text = Loc.T("Loading…");
         List<FileItem> list;
         string error = null;
-        try { list = await Task.Run(() => LoadChildrenSorted(path)); }
-        catch (Exception ex) { list = new List<FileItem>(); error = ex.Message; }
+        splitLoading = true;
+        StartSplitWatcher(path); // before reading, so nothing that appears in between is missed
+        try { list = await Task.Run(() => LoadChildrenSorted(path, throwErrors: true)); }
+        catch (Exception ex)
+        {
+            list = new List<FileItem>();
+            error = IsRemote(path) ? Sftp.Describe(ex) : Archives.IsArc(path) ? ArchiveError(ex) : ex switch
+            {
+                UnauthorizedAccessException => Loc.T("You don't have permission to view this folder."),
+                DirectoryNotFoundException => Loc.T("This folder no longer exists."),
+                _ => ex.Message
+            };
+        }
         if (ver != splitVersion) return;
+        splitLoading = false;
         foreach (var f in list) ApplyTags(f);
+        var keep = keepSelection ? SplitSelected().Select(f => f.FullPath).ToHashSet(StringComparer.Ordinal) : null;
+        double offset = keepSelection ? ScrollOf(SplitList)?.Offset.Y ?? 0 : 0;
         SplitList.ItemsSource = list;
+        if (keep is { Count: > 0 })
+            foreach (var f in list.Where(f => keep.Contains(f.FullPath))) SplitList.SelectedItems.Add(f);
+        if (offset > 0) Dispatcher.UIThread.Post(() => { if (ver == splitVersion && ScrollOf(SplitList) is { } sv) sv.Offset = new Vector(sv.Offset.X, offset); }, DispatcherPriority.Loaded);
         SplitEmpty.Text = error ?? (list.Count == 0 ? "This folder is empty" : "");
         if (select != null)
         {
             var s = list.FirstOrDefault(f => Same(f.FullPath, select));
             if (s != null) { SplitList.SelectedItem = s; SplitList.ScrollIntoView(s); }
         }
-        StartSplitWatcher(path);
     }
 
     void StartSplitWatcher(string path)
@@ -175,9 +192,9 @@ public partial class MainWindow
             {
                 splitDebounce ??= new DispatcherTimer(TimeSpan.FromMilliseconds(300), DispatcherPriority.Background, (_, _) =>
                 {
+                    if (splitLoading) return; // let it finish first
                     splitDebounce.Stop();
-                    var keep = SplitList.SelectedItems.Cast<FileItem>().Select(f => f.FullPath).FirstOrDefault();
-                    LoadSplit(keep);
+                    LoadSplit(keepSelection: true);
                 });
                 splitDebounce.Stop();
                 splitDebounce.Start();
@@ -215,8 +232,11 @@ public partial class MainWindow
         var sel = SplitSelected();
         if (key == Key.Enter && !alt) { foreach (var f in sel.Take(15)) SplitOpenItem(f); return true; }
         if (key == Key.Back) { SplitUp_Click(null, null); return true; }
-        if (key == Key.F5) { LoadSplit(); return true; }
+        if (key == Key.F5) { LoadSplit(keepSelection: true); return true; }
         if (key == Key.Delete) { SplitDelete(sel, shift); return true; }
+        if (ctrl && key == Key.A) { SplitList.SelectAll(); return true; }
+        // Renaming only exists in the main list: never let its shortcut act on the items selected over there
+        if (SameGesture(GestureFor("rename"), GestureFrom(key, m))) { Toast(Loc.T("Open this folder in the main pane to rename items.")); return true; }
         if (ctrl && key == Key.C && !shift) { SplitCopy(sel, false); return true; }
         if (ctrl && key == Key.X) { SplitCopy(sel, true); return true; }
         if (ctrl && key == Key.V) { PasteOrGo(splitPath, SplitGoToLocation); return true; }
@@ -258,7 +278,7 @@ public partial class MainWindow
         if (sel.Count == 0)
         {
             menu.Items.Add(MI(Loc.T("Paste"), "", () => Paste(splitPath), "Ctrl+V", !readOnly && await CanPaste()));
-            menu.Items.Add(MI(Loc.T("Refresh"), "", () => LoadSplit(), "F5"));
+            menu.Items.Add(MI(Loc.T("Refresh"), "", () => LoadSplit(keepSelection: true), "F5"));
             menu.Items.Add(MI(Loc.T("Open in the main pane"), "", () => Navigate(splitPath)));
             menu.Items.Add(MI(Loc.T("Copy path"), "", () => SetClipboardText(splitPath)));
             menu.Items.Add(await PasteAndGoItem(SplitGoToLocation));

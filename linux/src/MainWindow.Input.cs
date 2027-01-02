@@ -286,8 +286,7 @@ public partial class MainWindow
         int count = view.Count;
         if (count == 0) return;
         var panel = list.GetVisualDescendants().OfType<VirtualizingWrapPanel>().FirstOrDefault();
-        int cols = panel?.Columns ?? 1;
-        int rows = panel?.VisibleRows ?? 4;
+        if (panel == null) return;
 
         int cur = -1;
         if (FocusManager?.GetFocusedElement() is ListBoxItem lbi) cur = list.IndexFromContainer(lbi);
@@ -296,18 +295,19 @@ public partial class MainWindow
         int next;
         switch (e.Key)
         {
-            case Key.Left: next = cur < 0 ? 0 : cur - 1; break;
-            case Key.Right: next = cur < 0 ? 0 : cur + 1; break;
-            case Key.Up: next = cur < 0 ? 0 : (cur - cols >= 0 ? cur - cols : cur); break;
-            case Key.Down: next = cur < 0 ? 0 : (cur + cols < count ? cur + cols : (cur / cols < (count - 1) / cols ? count - 1 : cur)); break;
-            case Key.Home: next = 0; break;
-            case Key.End: next = count - 1; break;
-            case Key.PageUp: next = Math.Max(0, (cur < 0 ? 0 : cur) - cols * rows); break;
-            case Key.PageDown: next = Math.Min(count - 1, (cur < 0 ? 0 : cur) + cols * rows); break;
+            case Key.Left: next = panel.StepItem(cur, -1); break;
+            case Key.Right: next = panel.StepItem(cur, 1); break;
+            case Key.Up: next = panel.StepRows(cur, -1); break;
+            case Key.Down: next = panel.StepRows(cur, 1); break;
+            case Key.Home: next = panel.StepItem(-1, 1); break;
+            case Key.End: next = panel.StepItem(count, -1); break;
+            case Key.PageUp: next = panel.StepRows(cur, -panel.VisibleRows); break;
+            case Key.PageDown: next = panel.StepRows(cur, panel.VisibleRows); break;
             default: return;
         }
-        next = Math.Clamp(next, 0, count - 1);
+        if (cur < 0) next = panel.StepItem(-1, 1); // nothing focused yet: start at the first item
         e.Handled = true;
+        if (next < 0 || next >= count || view[next].IsGroupHeader) return; // every group is collapsed
 
         bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         bool ctrl = (e.KeyModifiers & KeyModifiers.Control) != 0;
@@ -469,6 +469,7 @@ public partial class MainWindow
 
     void GoToAddress(string text)
     {
+        if (text != null && text != text.Trim() && text.StartsWith('/') && IOPath.Exists(text)) { Navigate(text); return; } // a name that really ends in a space
         var t = Environment.ExpandEnvironmentVariables((text ?? "").Trim().Trim('"'));
         if (t.Length == 0) return;
         if (t.StartsWith("$HOME", StringComparison.Ordinal)) t = Home + t[5..];
@@ -602,6 +603,7 @@ public partial class MainWindow
     {
         S.ShowHidden = HiddenToggle.IsChecked == true;
         RefreshView();
+        ReloadTreeChildren();
         UpdateStatus();
         SaveSoon();
     }
@@ -658,6 +660,7 @@ public partial class MainWindow
     void ApplySort()
     {
         RefreshView();
+        ReloadTreeChildren();
         BuildDetailsHeader();
         SaveSoon();
     }
@@ -803,6 +806,7 @@ public partial class MainWindow
         if (current == null || IsTag(current.Path)) return;
         if (Archives.IsArc(current.Path)) { Toast(ReadOnlyArchive); return; }
         if (IsRemote(current.Path)) { CreateNewRemote(folder, baseName, ext); return; }
+        CommitAnyRename();
         string name = folder ? UniqueName(current.Path, baseName ?? "New Folder", "") : UniqueName(current.Path, baseName ?? "New Text Document", ext);
         var p = IOPath.Combine(current.Path, name);
         try
@@ -814,9 +818,10 @@ public partial class MainWindow
 
         var f = FileItem.TryFromPath(p);
         if (f == null) return;
-        if (!index.ContainsKey(p)) { items.Add(f); index[p] = f; InsertSorted(f); AfterViewChanged(); }
+        if (!index.ContainsKey(p)) { items.Add(f); index[p] = f; InsertSorted(f); }
         else f = index[p];
         ClearSearch(false);
+        RebuildTree(); // the name is typed in its row, so the tree needs it right away
         ActiveList.SelectedItem = f;
         BeginRename(f);
         UpdateStatus();
@@ -837,7 +842,11 @@ public partial class MainWindow
         new BatchRenameDialog(this, usable).ShowDialog(this);
     }
 
-    internal void RefreshAfterBatchRename() => LoadCurrent();
+    internal void RefreshAfterBatchRename(List<(string from, string to)> steps)
+    {
+        MovePathReferences(steps);
+        LoadCurrent();
+    }
 
     void BeginRename(FileItem f)
     {
@@ -887,6 +896,7 @@ public partial class MainWindow
     {
         if (!f.IsRenaming) return;
         f.IsRenaming = false;
+        if (f.EditName == f.Name) return; // untouched, even when it starts or ends with a space
         var newName = (f.EditName ?? "").Trim();
         if (newName.Length == 0 || newName == f.Name) return;
         if (newName.Contains('/') || newName.Contains('\0') || newName is "." or "..")
@@ -901,15 +911,14 @@ public partial class MainWindow
         if (dir == null) return;
         var src = f.FullPath;
         var dest = IOPath.Combine(dir, newName);
-        if (File.Exists(dest) || Directory.Exists(dest))
-        {
-            Toast($"“{newName}” already exists here");
-            return;
-        }
         try
         {
-            if (f.IsDir && !f.IsLink) Directory.Move(src, dest);
-            else File.Move(src, dest);
+            if (FileOps.NameTaken(src, dest))
+            {
+                Toast($"“{newName}” already exists here");
+                return;
+            }
+            FileOps.Rename(src, dest);
         }
         catch (Exception ex)
         {
@@ -927,7 +936,17 @@ public partial class MainWindow
         ActiveList.ScrollIntoView(f);
     }
 
-    void MovePathReferences(string oldPath, string newPath)
+    void MovePathReferences(string oldPath, string newPath) => MovePathReferences(new() { (oldPath, newPath) });
+
+    /// <summary>Tags, bookmarks and recent locations follow items that were renamed, one step after the other.</summary>
+    void MovePathReferences(List<(string from, string to)> steps)
+    {
+        bool changed = false;
+        foreach (var (from, to) in steps) changed |= MoveReferences(from, to);
+        if (changed) { RebuildBookmarks(); RebuildRecent(); SaveSoon(); }
+    }
+
+    static bool MoveReferences(string oldPath, string newPath)
     {
         string Map(string p) =>
             Same(p, oldPath) ? newPath :
@@ -941,7 +960,7 @@ public partial class MainWindow
         }
         for (int i = 0; i < S.Bookmarks.Count; i++) { var m = Map(S.Bookmarks[i]); if (m != null) { S.Bookmarks[i] = m; changed = true; } }
         for (int i = 0; i < S.Recent.Count; i++) { var m = Map(S.Recent[i]); if (m != null) { S.Recent[i] = m; changed = true; } }
-        if (changed) { RebuildBookmarks(); RebuildRecent(); SaveSoon(); }
+        return changed;
     }
 
     async void DeleteSelected(bool permanent)
@@ -1181,13 +1200,28 @@ public partial class MainWindow
     void LoadDropzone()
     {
         DropItems.Clear();
+        S.Dropzone.RemoveAll(IsGone);
         foreach (var p in S.Dropzone)
         {
             var f = FileItem.TryFromPath(p);
             if (f != null) DropItems.Add(f);
         }
-        S.Dropzone = DropItems.Select(f => f.FullPath).ToList();
         UpdateDropzoneChrome();
+    }
+
+    /// <summary>Shows entries again whose drive has come back.</summary>
+    void RefreshDropzone()
+    {
+        foreach (var p in S.Dropzone)
+            if (!DropItems.Any(f => Same(f.FullPath, p)) && FileItem.TryFromPath(p) is { } f) DropItems.Add(f);
+        UpdateDropzoneChrome();
+    }
+
+    /// <summary>Deleted or moved for good. When its folder is missing or empty as well, the drive may just not be connected.</summary>
+    static bool IsGone(string p)
+    {
+        if (File.Exists(p) || Directory.Exists(p)) return false;
+        try { return SafeParent(p) is { } dir && Directory.EnumerateFileSystemEntries(dir).Any(); } catch { return false; }
     }
 
     void UpdateDropzoneChrome()
@@ -1201,10 +1235,10 @@ public partial class MainWindow
         int added = 0;
         foreach (var p in paths)
         {
-            if (S.Dropzone.Any(x => Same(x, p))) continue;
+            if (DropItems.Any(x => Same(x.FullPath, p))) continue;
             var f = FileItem.TryFromPath(p);
             if (f == null) continue;
-            S.Dropzone.Add(f.FullPath);
+            if (!S.Dropzone.Any(x => Same(x, f.FullPath))) S.Dropzone.Add(f.FullPath);
             DropItems.Add(f);
             added++;
         }
@@ -1217,7 +1251,7 @@ public partial class MainWindow
     {
         foreach (var f in DropItems.ToList())
             if (!File.Exists(f.FullPath) && !Directory.Exists(f.FullPath)) DropItems.Remove(f);
-        S.Dropzone = DropItems.Select(f => f.FullPath).ToList();
+        S.Dropzone.RemoveAll(IsGone);
         UpdateDropzoneChrome();
         SaveSoon();
     }

@@ -346,13 +346,14 @@ public static class IconService
         return bytes is { Length: > 100 } ? Render.Fit(new MemoryStream(bytes), px) : null;
     }
 
-    public static byte[] RunBytes(string exe, IEnumerable<string> args, int timeoutMs)
+    public static byte[] RunBytes(string exe, IEnumerable<string> args, int timeoutMs, System.Threading.CancellationToken ct = default)
     {
         try
         {
             var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             foreach (var a in args) psi.ArgumentList.Add(a);
             using var p = Process.Start(psi)!;
+            using var stop = ct.Register(() => { try { p.Kill(true); } catch { } });
             p.StandardError.BaseStream.CopyToAsync(Stream.Null);
             using var ms = new MemoryStream();
             var copy = p.StandardOutput.BaseStream.CopyToAsync(ms);

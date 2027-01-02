@@ -127,8 +127,9 @@ public sealed class DuplicateWindow : OrbitWindow
 
         SetBody(rootPanel);
         KeyDown += (_, e) => { if (e.Key == Key.Escape) { Close(); e.Handled = true; } };
-        main.Closed += (_, _) => Close();
-        Closed += (_, _) => StopScan();
+        EventHandler closeWithOrbit = (_, _) => Close();
+        main.Closed += closeWithOrbit;
+        Closed += (_, _) => { main.Closed -= closeWithOrbit; StopScan(); };
         Opened += (_, _) => StartScan();
     }
 

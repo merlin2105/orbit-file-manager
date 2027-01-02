@@ -242,7 +242,7 @@ public partial class MainWindow
             try
             {
                 using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                bmp = pw > 2600 || ph > 2600 ? Orbit.Render.Fit(fs, 2600) : new Bitmap(fs); // keep huge photos light on memory
+                bmp = Orbit.Render.Fit(fs, 2600); // keep huge photos light on memory
             }
             catch { }
             if (bmp == null)
@@ -393,6 +393,7 @@ public partial class MainWindow
             {
                 var psi = new ProcessStartInfo(magick) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true };
                 psi.ArgumentList.Add(path);
+                psi.ArgumentList.Add("-auto-orient"); // what is edited is what was shown; removing EXIF first would leave photos sideways
                 foreach (var a in ops) psi.ArgumentList.Add(a);
                 psi.ArgumentList.Add(tmp);
                 using var p = Process.Start(psi);

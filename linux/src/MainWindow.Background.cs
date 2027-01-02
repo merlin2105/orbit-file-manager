@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Tmds.DBus.Protocol;
 
 namespace Orbit;
 
@@ -17,7 +18,7 @@ namespace Orbit;
 /// </summary>
 public partial class MainWindow
 {
-    static bool exitForReal;
+    static bool exitForReal, quitConfirmed, quitAsking;
     static readonly System.Collections.Generic.List<MainWindow> OpenWindows = new();
 
     /// <summary>False for one-shot runs (auxiliary windows, the scripted test driver): then closing ends the process.</summary>
@@ -40,10 +41,33 @@ public partial class MainWindow
         {
             using var sock = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
             sock.Connect(new UnixDomainSocketEndPoint(SocketPath));
-            sock.Send(Encoding.UTF8.GetBytes((path ?? "") + "\n"));
+            sock.Send(Encoding.UTF8.GetBytes(AbsolutePath(path) + "\n"));
             return true;
         }
         catch { return false; }
+    }
+
+    /// <summary>"." and other relative paths mean the folder Orbit was started from; the running instance has another one.</summary>
+    static string AbsolutePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        var p = path.Trim('"');
+        bool address = p.StartsWith("trash:") || p.Contains("://") || IsTag(p) || Archives.IsArc(p);
+        if (address && !File.Exists(p) && !Directory.Exists(p)) return p;
+        try { return Path.GetFullPath(p); } catch { return p; }
+    }
+
+    /// <summary>Set to start Orbit again once it has ended.</summary>
+    internal static bool RestartWanted;
+
+    /// <summary>Starts Orbit again in place of this process. A second process would find this one still listening, hand
+    /// over to it and end, and then none would be left.</summary>
+    internal static void Restart()
+    {
+        if (Environment.ProcessPath is not { } exe) return;
+        Posix.Exec(exe);
+        try { File.Delete(SocketPath); } catch { }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false }); } catch { }
     }
 
     /// <summary>Listens for a later launch and shows the window again.</summary>
@@ -71,7 +95,7 @@ public partial class MainWindow
                         {
                             var buf = new byte[8 * 1024];
                             int n = client.Receive(buf);
-                            var text = n > 0 ? Encoding.UTF8.GetString(buf, 0, n).Trim() : "";
+                            var text = n > 0 ? Encoding.UTF8.GetString(buf, 0, n).TrimEnd('\n') : "";
                             Dispatcher.UIThread.Post(() => onPath(text));
                         }
                     }
@@ -85,8 +109,14 @@ public partial class MainWindow
     /// the state is saved and any owned windows (settings, dialogs) go with it.</summary>
     void Window_Closing(object? sender, WindowClosingEventArgs e)
     {
-        exitForReal = true;
         bool last = OpenWindows.Count <= 1 && OpenWindows.Contains(this);
+        if (last && !quitConfirmed && e.CloseReason == WindowCloseReason.WindowClosing && (FileActivity.Working.Count > 0 || CloudMount.AnyMounted))
+        {
+            e.Cancel = true;
+            CloseAfterAsking();
+            return;
+        }
+        exitForReal = true;
         OpenWindows.Remove(this);
         if (last)
         {
@@ -96,6 +126,51 @@ public partial class MainWindow
             CloudMount.UnmountAll();
         }
         foreach (var w in OwnedWindows.ToList()) w.Close();
+    }
+
+    async void CloseAfterAsking()
+    {
+        if (await ConfirmQuit()) Close();
+    }
+
+    /// <summary>Asks once when quitting would stop running file operations or leave cloud uploads unfinished.</summary>
+    async Task<bool> ConfirmQuit()
+    {
+        if (quitConfirmed) return true;
+        if (quitAsking) return false;
+        quitAsking = true;
+        try
+        {
+            int uploads = CloudMount.AnyMounted ? await Task.Run(CloudMount.PendingUploads) : 0;
+            var working = FileActivity.Working.Select(a => "• " + a.Label).ToList();
+            if (working.Count == 0 && uploads == 0) return quitConfirmed = true;
+            if (await SessionEnding()) return quitConfirmed = true; // never holds up a logout
+            await BringToFront();
+            var text = working.Count > 0 ? Loc.T("Still running – quitting stops it midway:") + "\n" + string.Join("\n", working.Distinct()) : "";
+            if (uploads > 0)
+                text += (text.Length > 0 ? "\n\n" : "") + string.Format(Loc.T("{0} changed file(s) on cloud drives are not uploaded yet. The upload only continues the next time the drive is connected in Orbit."), uploads);
+            return quitConfirmed = await Dialog.Ask(this, Loc.T("Quit Orbit"), text, Loc.T("Quit anyway"), Loc.T("Keep running"), warning: true, yesIsDefault: false);
+        }
+        finally { quitAsking = false; }
+    }
+
+    /// <summary>True while Plasma logs out: it closes every window and waits for it, which looks like a normal close. Other desktops don't wait.</summary>
+    static async Task<bool> SessionEnding()
+    {
+        try
+        {
+            using var conn = new DBusConnection(Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS")!);
+            await conn.ConnectAsync();
+            return await conn.CallMethodAsync(Call(), static (Message m, object _) => m.GetBodyReader().ReadBool(), null).WaitAsync(TimeSpan.FromSeconds(1));
+
+            MessageBuffer Call()
+            {
+                using var w = conn.GetMessageWriter();
+                w.WriteMethodCallHeader("org.kde.ksmserver", "/KSMServer", "org.kde.KSMServerInterface", "isShuttingDown", flags: MessageFlags.NoAutoStart);
+                return w.CreateMessage();
+            }
+        }
+        catch { return false; }
     }
 
     /// <summary>Opens another Orbit window, starting in the current folder (Ctrl+N).</summary>
@@ -167,8 +242,9 @@ public partial class MainWindow
     }
 
     /// <summary>Really ends the process: from the menu, or when the desktop session is shutting down.</summary>
-    internal void QuitForReal()
+    internal async void QuitForReal()
     {
+        if (!await ConfirmQuit()) return;
         exitForReal = true;
         var windows = OpenWindows.ToList();
         if (windows.Count == 0) { Close(); return; }

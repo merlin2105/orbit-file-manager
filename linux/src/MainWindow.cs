@@ -102,7 +102,7 @@ public partial class MainWindow : Window
 
         fsTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => FlushFsEvents());
         driveTimer = new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => RefreshDrives());
-        FileOps.Failed += msg => Dispatcher.UIThread.Post(() => Toast(msg));
+        FileOps.Failed += OnFileOpFailed;
         springTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Clamp(S.SpringDelaySeconds, 0.3, 10)) };
         springTimer.Tick += SpringTimer_Tick;
         toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
@@ -196,12 +196,20 @@ public partial class MainWindow : Window
         SwitchTo(startTab);
         RestoreSplit();
         UpdateMaxState();
+        if (AppSettings.LoadProblem is { } broken)
+        {
+            AppSettings.LoadProblem = null;
+            Dispatcher.UIThread.Post(() => _ = Dialog.Info(this, Loc.T("Settings"), string.Format(Loc.T("Your settings file couldn't be read, so Orbit uses the last settings that worked. The unreadable file was kept:\n\n{0}"), broken), warning: true), DispatcherPriority.Loaded);
+        }
         if (PendingSpacePath != null) { var sp = PendingSpacePath; PendingSpacePath = null; Dispatcher.UIThread.Post(() => OpenSpace(sp), DispatcherPriority.Loaded); }
         if (PendingConvertPath != null) { var cp = PendingConvertPath; PendingConvertPath = null; Dispatcher.UIThread.Post(() => OpenConvertPaths(new List<string> { cp }), DispatcherPriority.Loaded); }
-        WallpaperTheme.Watch(() => Dispatcher.UIThread.Post(() => { if (S.Theme == Themes.WallpaperName) ApplyTheme(S.Theme, S.Translucent); }));
+        // the watch outlives this window, so it must not hold on to it
+        WallpaperTheme.Watch(static () => Dispatcher.UIThread.Post(static () => { if (S.Theme == Themes.WallpaperName) OpenWindows.LastOrDefault()?.ApplyTheme(S.Theme, S.Translucent); }));
         if (PendingLock is { } pl) { PendingLock = null; Dispatcher.UIThread.Post(() => OpenLock(pl.Path, pl.Locking), DispatcherPriority.Loaded); }
         if (pendingNet != null) { var u = pendingNet; pendingNet = null; Dispatcher.UIThread.Post(() => Navigate(u), DispatcherPriority.Loaded); }
         Dispatcher.UIThread.Post(() => SearchService.Start(), DispatcherPriority.ApplicationIdle);
+        Task.Run(PrivateTemp.CleanUp);
+        if (BackgroundEnabled && !editsOffered) { editsOffered = true; Dispatcher.UIThread.Post(() => _ = OfferUnsavedEdits(), DispatcherPriority.Loaded); }
         StartClipboardWatch();
         FitTabs();
         RunTestScript();
@@ -209,11 +217,26 @@ public partial class MainWindow : Window
 
     void OnClosing(object sender, WindowClosingEventArgs e)
     {
+        if (e.Cancel) return;
         recentTimer.Stop();
         StopSubRecent();
+        loadVersion++; // a folder that is still loading must not start its watcher any more
+        loadCts?.Cancel();
         StopWatcher();
+        previewCts?.Cancel(); // a preview that is still loading would start playing after this
         StopMedia();
+        StopAudio();
+        StopTreeWatchers();
+        StopSplitWatcher();
+        // running timers and static events would keep the closed window alive
+        foreach (var t in new[] { fsTimer, driveTimer, clipTimer, audioTimer, treeDebounce, splitDebounce }) t?.Stop();
+        FileOps.Failed -= OnFileOpFailed;
+        SearchService.StatusChanged -= OnIndexChanged;
+        selCts?.Cancel();
+        infoCts?.Cancel();
     }
+
+    void OnFileOpFailed(string msg) => Dispatcher.UIThread.Post(() => Toast(msg));
 
     // =====================================================================
     // Themes and window chrome
@@ -273,6 +296,7 @@ public partial class MainWindow : Window
             Width = double.Parse(p[2]);
             Height = double.Parse(p[3]);
         }
+        OrbitWindow.KeepHeight(this);
     }
 
     void CaptureState()
@@ -348,7 +372,6 @@ public partial class MainWindow : Window
     static string Norm(string p)
     {
         if (string.IsNullOrWhiteSpace(p) || IsTag(p)) return p;
-        p = p.Trim();
         if (p.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase)) p = "sftp://" + p[6..];
         if (Archives.IsArc(p) || NetMount.IsNetUri(p)) return p;
         if (Sftp.IsSftp(p)) { try { return Sftp.Normalize(p); } catch { return p; } }
@@ -540,6 +563,7 @@ public partial class MainWindow : Window
                     });
                 }
                 MarkActive();
+                RefreshDropzone();
             }
             for (int i = 0; i < list.Count && i < Drives.Count; i++)
             {
@@ -830,7 +854,6 @@ public partial class MainWindow : Window
     FileActivity trashLoadActivity;
     CancellationTokenSource trashLoadCancellation;
     CancellationTokenSource loadCts;
-    string selCancelBaseText = "";
 
     void LoadingCancel_Click(object sender, RoutedEventArgs e)
     {
@@ -851,29 +874,37 @@ public partial class MainWindow : Window
     void SelCancel_Click(object sender, RoutedEventArgs e)
     {
         selCts?.Cancel();
-        SelCancelBtn.IsVisible = false;
-        SelText.Text = selCancelBaseText;
+        folderSumSkipped = true;
+        ShowSelText();
     }
 
     async void LoadCurrent(string select = null, bool keepSelection = false)
     {
+        if (keepSelection && Renaming) { reloadAfterRename = true; return; }
+        reloadAfterRename = refreshAfterRename = false;
         ClearFolderComparison();
         if (current == null) return;
-        if (keepSelection) gitCache.Clear(); // a refresh (F5) also reads the Git status again
+        if (keepSelection)
+        {
+            gitCache.Clear(); // a refresh (F5) also reads the Git status again
+            ReloadTreeChildren();
+            folderSumStamp = null;
+            folderSumSkipped = false;
+            infoKey = null;
+        }
         int ver = ++loadVersion;
         string path = current.Path;
         loadCts?.Cancel();
-        using var currentLoadCts = new CancellationTokenSource();
+        var currentLoadCts = new CancellationTokenSource();
         loadCts = currentLoadCts;
         var loadToken = currentLoadCts.Token;
         trashLoadActivity?.Dispose();
         trashLoadCancellation?.Cancel();
-        using var trashCancellation = RecycleBin.Is(path) ? new CancellationTokenSource() : null;
+        var trashCancellation = RecycleBin.Is(path) ? new CancellationTokenSource() : null;
         trashLoadCancellation = trashCancellation;
-        using var activity = RecycleBin.Is(path) ? BeginFileActivity(Loc.T("Loading Trash…")) : null;
+        using var activity = RecycleBin.Is(path) ? BeginFileActivity(Loc.T("Loading Trash…"), changesFiles: false) : null;
         trashLoadActivity = activity;
         var list0 = ActiveList;
-        var keep = keepSelection ? list0.SelectedItems.Cast<FileItem>().Select(f => f.FullPath).ToList() : null;
         double keepOffset = keepSelection ? (ScrollOf(list0)?.Offset.Y ?? 0) : 0;
         if (!keepSelection) ClosePreview();
 
@@ -917,13 +948,20 @@ public partial class MainWindow : Window
             if (ver == loadVersion && loading)
                 LoadingText.Text = string.Format(Loc.T("Loading… ({0} items)"), count.ToString("N0"));
         });
+        // watching starts before the folder is read, so nothing that appears in between is missed
+        bool watch = !IsTag(path) && !remote && !Archives.IsArc(path) && !isCloudMount;
+        FileSystemWatcher early = null;
         if (err == null)
         {
             try
             {
-                result = await Task.Run(() => trashCancellation != null ? RecycleBin.List(trashCancellation.Token) : smartSearch != null ? LoadSmartItems(smartSearch, loadToken) : tagPaths != null ? FromPaths(tagPaths) : Archives.IsArc(path) ? Archives.List(path) : remote ? Sftp.List(path) : Enumerate(path, loadToken, reportCount));
+                result = await Task.Run(() =>
+                {
+                    if (watch) early = MakeWatcher(path, ver);
+                    return trashCancellation != null ? RecycleBin.List(trashCancellation.Token) : smartSearch != null ? LoadSmartItems(smartSearch, loadToken) : tagPaths != null ? FromPaths(tagPaths) : Archives.IsArc(path) ? Archives.List(path) : remote ? Sftp.List(path) : Enumerate(path, loadToken, reportCount);
+                });
             }
-            catch (OperationCanceledException) when (loadToken.IsCancellationRequested || trashCancellation?.IsCancellationRequested == true) { return; }
+            catch (OperationCanceledException) when (loadToken.IsCancellationRequested || trashCancellation?.IsCancellationRequested == true) { early?.Dispose(); return; }
             catch (Exception ex) when (remote) { err = Sftp.Describe(ex); }
             catch (Exception ex) when (Archives.IsArc(path)) { err = ArchiveError(ex); }
             catch (UnauthorizedAccessException) { err = "You don't have permission to view this folder."; }
@@ -935,6 +973,7 @@ public partial class MainWindow : Window
             loadCts = null;
         if (trashCancellation != null && ReferenceEquals(trashLoadCancellation, trashCancellation))
             trashLoadCancellation = null;
+        if (ver != loadVersion || err != null) early?.Dispose();
         if (ver != loadVersion) return; // user navigated somewhere else meanwhile
 
         loading = false;
@@ -947,16 +986,15 @@ public partial class MainWindow : Window
             ApplyTags(f);
             if (cutPaths.Contains(f.FullPath)) f.IsCut = true;
         }
-        ShowItems(result);
-        if (err == null && !IsTag(path) && !remote && !Archives.IsArc(path) && !isCloudMount) StartWatcher(path, ver);
-        ScanSubRecent();
-
+        if (err == null) watcher = early;
         var list = ActiveList;
-        if (keep != null && keep.Count > 0)
+        if (keepSelection)
         {
-            foreach (var p in keep)
-                if (index.TryGetValue(p, out var f) && view.Contains(f)) list.SelectedItems.Add(f);
+            Refill(list, () => ShowItems(result));
+            UpdateColumnPreview();
         }
+        else ShowItems(result);
+        ScanSubRecent();
         if (select != null && index.TryGetValue(select, out var s) && ListContains(list, s))
         {
             list.SelectedItem = s;
@@ -1145,14 +1183,43 @@ public partial class MainWindow : Window
     /// <summary>Re-applies filter and sort to the current folder, keeping the selection.</summary>
     void RefreshView()
     {
-        var list = ActiveList;
-        var keep = list.SelectedItems.Cast<FileItem>().ToList();
-        view.ReplaceAll(Sorted(items.Where(FilterItem)));
-        if (S.ViewMode != "tree")
-            foreach (var f in keep) if (view.Contains(f)) list.SelectedItems.Add(f);
+        if (Renaming) { refreshAfterRename = true; return; }
+        refreshAfterRename = false;
+        var rows = Sorted(items.Where(FilterItem));
+        if (S.ViewMode == "tree") view.ReplaceAll(rows); // the tree has its own rows
+        else Refill(ActiveList, () => view.ReplaceAll(rows));
         AfterViewChanged();
         ScheduleRecentExpiry();
     }
+
+    bool refilling;
+
+    /// <summary>Replaces a list's rows and selects the same items again, without acting on the empty selection in between.</summary>
+    void Refill(ListBox list, Action fill)
+    {
+        var keep = list.SelectedItems.Cast<FileItem>().Select(f => f.FullPath).ToHashSet(StringComparer.Ordinal);
+        bool nested = refilling;
+        refilling = true;
+        try
+        {
+            list.UnselectAll();
+            fill();
+            if (keep.Count > 0)
+                foreach (var f in ((IEnumerable<FileItem>)list.ItemsSource).Where(f => !f.IsGroupHeader && keep.Contains(f.FullPath)).ToList()) list.SelectedItems.Add(f);
+        }
+        finally { refilling = nested; }
+        if (nested) return;
+        if (list.SelectedItems.Count != keep.Count) List_SelectionChanged(list, null);
+        else
+        {
+            if (keep.Count == 1) anchorIndex = list.SelectedIndex;
+            PreviewFollowSelection();
+        }
+    }
+
+    /// <summary>A name is being typed: refreshing the list now would end that, so refreshes wait until it's done.</summary>
+    bool Renaming => items.Concat(subRecent).Concat(treeRows).Any(f => f.IsRenaming && ActiveList.ContainerFromItem(f) != null);
+    bool reloadAfterRename, refreshAfterRename;
 
     /// <summary>Puts one new item into the visible list at its sorted position.</summary>
     void InsertSorted(FileItem f)
@@ -1186,6 +1253,11 @@ public partial class MainWindow : Window
 
         Crumbs.Clear();
         if (RecycleBin.Is(p)) Crumbs.Add(new Crumb { Name = Loc.T("Trash"), Path = p, IsLast = true });
+        else if (IsSmart(p))
+        {
+            Crumbs.Add(new Crumb { Name = Loc.T("Smart Folders"), Path = null });
+            Crumbs.Add(new Crumb { Name = SmartDisplayName(p), Path = p, IsLast = true });
+        }
         else if (IsTag(p))
         {
             Crumbs.Add(new Crumb { Name = Loc.T("Tags"), Path = null });
@@ -1280,67 +1352,92 @@ public partial class MainWindow : Window
         UpdateCommandBar();
         UpdateInfoPanel();
         UpdatePickBar();
-        selCts?.Cancel();
         var sel = ActiveList.SelectedItems;
         int n = sel?.Count ?? 0;
-        if (n == 0) { SelText.IsVisible = false; SelCancelBtn.IsVisible = false; return; }
         long size = 0;
-        var folders = new List<string>();
-        foreach (FileItem f in sel)
-        {
-            if (f.IsDir)
+        var folders = new List<FileItem>();
+        if (n > 0)
+            foreach (FileItem f in sel)
             {
-                if (!f.IsGroupHeader && !f.InArchive && !f.IsRemote && !IsTag(f.FullPath) && !global::Orbit.Drives.IsOrbitRcloneMount(f.FullPath))
-                    folders.Add(f.FullPath);
-            }
-            else size += f.Size;
-        }
-        string label = n == 1 ? Loc.T("1 selected") : string.Format(Loc.T("{0} selected"), n.ToString("N0"));
-        selCancelBaseText = label + (size > 0 ? " · " + Fmt.Size(size) : "");
-        if (folders.Count > 0 && S.SumFolderSizes)
-        {
-            // folder sizes are walked in the background; "…" marks the pending total
-            SelText.Text = selCancelBaseText + " · …";
-            SelText.IsVisible = true;
-            SelCancelBtn.IsVisible = true;
-            var cts = selCts = new CancellationTokenSource();
-            var token = cts.Token;
-            long filesOnly = size;
-            _ = Task.Run(() =>
-            {
-                long total = filesOnly;
-                bool complete = true;
-                try
+                if (f.IsDir)
                 {
-                    foreach (var p in folders)
-                    {
-                        if (token.IsCancellationRequested) return;
-                        if (!Directory.Exists(p)) continue;
-                        var scan = ScanFolder(p, token, 5000);
-                        total += scan.bytes;
-                        if (!scan.complete) { complete = false; break; }
-                    }
+                    if (!f.IsGroupHeader && !f.InArchive && !f.IsRemote && !IsTag(f.FullPath) && !global::Orbit.Drives.IsOrbitRcloneMount(f.FullPath))
+                        folders.Add(f);
                 }
-                catch (OperationCanceledException) { return; }
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (token.IsCancellationRequested) return;
-                    SelCancelBtn.IsVisible = false;
-                    SelText.Text = label + (total > 0 ? (complete ? " · " : " · ≥ ") + Fmt.Size(total) : "");
-                });
-            });
+                else size += f.Size;
+            }
+        if (!S.SumFolderSizes) folders.Clear();
+        SumFolders(folders);
+        selLabel = n == 1 ? Loc.T("1 selected") : string.Format(Loc.T("{0} selected"), n.ToString("N0"));
+        selFileBytes = size;
+        SelText.IsVisible = n > 0;
+        ShowSelText();
+    }
+
+    string selLabel = "", folderSumPaths = "", folderSumStamp;
+    long selFileBytes;
+    (long bytes, bool complete)? folderSum;
+    bool folderSumBusy, folderSumSkipped;
+
+    void ShowSelText()
+    {
+        // folder sizes are walked in the background; "…" marks the pending total
+        bool pending = folderSumPaths.Length > 0 && folderSum == null && !folderSumSkipped;
+        long total = selFileBytes + (folderSum?.bytes ?? 0);
+        SelText.Text = selLabel + (total > 0 ? (folderSum is { complete: false } ? " · ≥ " : " · ") + Fmt.Size(total) : "") + (pending ? " · …" : "");
+        SelCancelBtn.IsVisible = pending;
+    }
+
+    /// <summary>Adds up the selected folders. A refresh of the list lets a running count finish; the result stays until a newer one is there.</summary>
+    void SumFolders(List<FileItem> folders)
+    {
+        var paths = string.Join("\n", folders.Select(f => f.FullPath));
+        var stamp = string.Join(" ", folders.Select(f => f.Modified.Ticks));
+        if (paths == folderSumPaths)
+        {
+            if (folderSumBusy || folderSumSkipped || stamp == folderSumStamp) return;
         }
         else
         {
-            SelCancelBtn.IsVisible = false;
-            SelText.Text = selCancelBaseText;
-            SelText.IsVisible = true;
+            selCts?.Cancel();
+            folderSumPaths = paths;
+            folderSum = null;
+            folderSumBusy = folderSumSkipped = false;
         }
+        folderSumStamp = stamp;
+        if (folders.Count == 0) return;
+        folderSumBusy = true;
+        var token = (selCts = new CancellationTokenSource()).Token;
+        var list = folders.Select(f => f.FullPath).ToList();
+        _ = Task.Run(() =>
+        {
+            long total = 0;
+            bool complete = true;
+            try
+            {
+                foreach (var p in list)
+                {
+                    if (token.IsCancellationRequested) return;
+                    if (!Directory.Exists(p)) continue;
+                    var scan = ScanFolder(p, token, 5000);
+                    total += scan.bytes;
+                    if (!scan.complete) { complete = false; break; }
+                }
+            }
+            catch (OperationCanceledException) { return; }
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (token.IsCancellationRequested) return;
+                folderSumBusy = false;
+                folderSum = (total, complete);
+                UpdateSelText(); // counts once more when the folders changed meanwhile
+            });
+        });
     }
 
     void List_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!ReferenceEquals(sender, ActiveList)) return;
+        if (refilling || !ReferenceEquals(sender, ActiveList)) return;
         var list = (ListBox)sender;
         if (list.SelectedItems != null)
         {
@@ -1361,7 +1458,7 @@ public partial class MainWindow : Window
     // =====================================================================
     // File system watcher (incremental, keeps selection & scroll)
     // =====================================================================
-    void StartWatcher(string path, int ver)
+    FileSystemWatcher MakeWatcher(string path, int ver)
     {
         try
         {
@@ -1379,9 +1476,9 @@ public partial class MainWindow : Window
             w.Renamed += (_, e) => { fsEvents.Enqueue((ver, e.OldFullPath, false)); fsEvents.Enqueue((ver, e.FullPath, false)); };
             w.Error += (_, _) => fsEvents.Enqueue((ver, null, true));
             w.EnableRaisingEvents = true;
-            watcher = w;
+            return w;
         }
-        catch { }
+        catch { return null; }
     }
 
     void StopWatcher()
@@ -1394,7 +1491,9 @@ public partial class MainWindow : Window
 
     void FlushFsEvents()
     {
-        if (fsEvents.IsEmpty || current == null) return;
+        if (current == null || loading || (fsEvents.IsEmpty && !reloadAfterRename && !refreshAfterRename) || Renaming) return;
+        if (reloadAfterRename) { LoadCurrent(keepSelection: true); return; }
+        if (refreshAfterRename) { RefreshView(); UpdateStatus(); }
         var paths = new HashSet<string>(StringComparer.Ordinal);
         bool overflow = false;
         while (fsEvents.TryDequeue(out var ev))
@@ -1403,7 +1502,6 @@ public partial class MainWindow : Window
             if (ev.overflow) overflow = true;
             else if (ev.path != null) paths.Add(ev.path);
         }
-        if (loading) return;
         if (overflow || paths.Count > 400)
         {
             if (!SafeDirExists(current.Path)) GoToExistingParent();

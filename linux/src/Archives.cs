@@ -1,9 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Formats.Tar;
 using System.IO.Compression;
 using System.Linq;
 using SharpCompress.Archives;
+using SharpCompress.Common;
+using SharpCompress.Common.Rar;
+using SharpCompress.Common.SevenZip;
+using SharpCompress.Common.Zip;
+using SharpCompress.Compressors.BZip2;
+using SharpCompress.Compressors.Xz;
 using SharpCompress.Readers;
 
 namespace Orbit;
@@ -111,7 +118,7 @@ public static class Archives
         }
 
         // Many archives only store files; add the folders implied by their paths.
-        var known = new HashSet<string>(list.Where(x => x.IsDir).Select(x => x.Path), StringComparer.OrdinalIgnoreCase);
+        var known = new HashSet<string>(list.Where(x => x.IsDir).Select(x => x.Path), StringComparer.Ordinal);
         foreach (var e in list.ToList())
         {
             var p = e.Path;
@@ -134,10 +141,10 @@ public static class Archives
         var (a, inner) = Parse(url);
         var entries = Entries(a);
         var result = new List<FileItem>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var e in entries)
         {
-            if (!string.Equals(ParentPath(e.Path), inner, StringComparison.OrdinalIgnoreCase) || !seen.Add(e.Path)) continue;
+            if (!string.Equals(ParentPath(e.Path), inner, StringComparison.Ordinal) || !seen.Add(e.Path)) continue;
             var name = e.Path[(e.Path.LastIndexOf('/') + 1)..];
             long size = e.IsDir ? -1 : e.Size;
             result.Add(FileItem.Archived(Make(a, e.Path), name, e.IsDir, size, e.Packed, e.Modified, e.Encrypted));
@@ -151,7 +158,7 @@ public static class Archives
         var prefix = inner.Length == 0 ? "" : inner + "/";
         int files = 0; long size = 0, packed = 0;
         foreach (var e in Entries(a))
-            if (!e.IsDir && e.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { files++; size += e.Size; packed += e.Packed; }
+            if (!e.IsDir && e.Path.StartsWith(prefix, StringComparison.Ordinal)) { files++; size += e.Size; packed += e.Packed; }
         return (files, size, packed);
     }
 
@@ -162,10 +169,13 @@ public static class Archives
     /// Extracts the given items (files or whole folders inside the archive) into <paramref name="destDir"/>.
     /// Folders keep their own name; files land directly in destDir. Returns the top-level paths created.
     /// </summary>
-    public static List<string> Extract(string archive, IEnumerable<string> innerPaths, string destDir)
+    /// <param name="onConflict">Called for a file that exists already: returns the path to write to, or null to skip it.</param>
+    /// <param name="refused">Receives what was left out for safety: items and links that lead out of destDir.</param>
+    public static List<string> Extract(string archive, IEnumerable<string> innerPaths, string destDir, Func<string, string> onConflict = null, List<string> refused = null)
     {
+        var written = new HashSet<string>(StringComparer.Ordinal);
         var wanted = innerPaths.Select(Clean).ToList();
-        var dirs = new HashSet<string>(Entries(archive).Where(e => e.IsDir).Select(e => e.Path), StringComparer.OrdinalIgnoreCase);
+        var dirs = new HashSet<string>(Entries(archive).Where(e => e.IsDir).Select(e => e.Path), StringComparer.Ordinal);
         var destRoot = Path.GetFullPath(destDir);
         var created = new List<string>();
         foreach (var w in wanted)
@@ -176,47 +186,173 @@ public static class Archives
             foreach (var w in wanted)
             {
                 if (w.Length == 0) return key; // whole archive
-                if (string.Equals(key, w, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(key, w, StringComparison.Ordinal))
                     return w[(w.LastIndexOf('/') + 1)..];
-                if (dirs.Contains(w) && key.StartsWith(w + "/", StringComparison.OrdinalIgnoreCase))
+                if (dirs.Contains(w) && key.StartsWith(w + "/", StringComparison.Ordinal))
                     return key.Substring(ParentPath(w).Length).TrimStart('/');
             }
             return null;
         }
 
-        void Write(string key, bool isDir, bool encrypted, Func<Stream> open)
+        Directory.CreateDirectory(destRoot);
+        var landed = new Dictionary<string, string>(StringComparer.Ordinal);      // file in the archive → where it was written
+        var late = new Dictionary<string, List<string>>(StringComparer.Ordinal);  // the same file → hard links to it, when it isn't extracted itself
+        var ours = new HashSet<string>(StringComparer.Ordinal);                   // folders created here
+        var ourDirs = new List<(string path, IEntry entry)>();
+        HashSet<string> hardLinks = null;
+
+        void MakeDir(string dir)
         {
-            var rel = TargetFor(key);
-            if (rel == null) return;
-            if (encrypted) throw new InvalidOperationException("This archive is password-protected, which Orbit can't open yet.");
-            var target = Path.GetFullPath(Path.Combine(destRoot, string.Join(Path.DirectorySeparatorChar, rel.Split('/').Select(SafeName))));
-            // never write outside the destination ("zip slip")
-            if (!target.StartsWith(destRoot.TrimEnd('/') + "/", StringComparison.Ordinal) && !string.Equals(target, destRoot, StringComparison.Ordinal)) return;
-            if (isDir) { Directory.CreateDirectory(target); return; }
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            using var src = open();
-            using var dst = File.Create(target);
-            src.CopyTo(dst);
+            for (var d = dir; !Directory.Exists(d); d = Path.GetDirectoryName(d)) ours.Add(d);
+            Directory.CreateDirectory(dir);
         }
 
-        if (IsCompressedTar(archive))
+        // asks about an existing item; null: skip it
+        string Free(string target) => written.Contains(target) || onConflict == null ? target : onConflict(target);
+
+        string Put(string target, IEntry e, Func<Stream> open)
         {
-            using var reader = ReaderFactory.OpenReader(archive, new ReaderOptions());
-            while (reader.MoveToNextEntry())
+            if ((target = Free(target)) == null) return null;
+            using (var src = open()) FileOps.WriteSafely(target, src.CopyTo);
+            written.Add(target);
+            try
             {
-                var e = reader.Entry;
-                Write(Clean(e.Key), e.IsDirectory, e.IsEncrypted, () => reader.OpenEntryStream());
+                var mode = ModeOf(e);
+                var normal = File.GetUnixFileMode(target);
+                normal |= (UnixFileMode)(((int)normal & 0b100_100_100) >> 2); // the archive's rights, but never more than new files and programs get here
+                if (mode != 0) File.SetUnixFileMode(target, mode & normal);
+                if (e.LastModifiedTime is { } t) File.SetLastWriteTime(target, t);
+            }
+            catch { } // drives without rights (FAT)
+            return target;
+        }
+
+        void Write(IEntry e, Func<Stream> open)
+        {
+            var key = Clean(e.Key);
+            var rel = TargetFor(key);
+            if (rel == null) return;
+            if (e.IsEncrypted) throw new InvalidOperationException("This archive is password-protected, which Orbit can't open yet.");
+            var target = Path.GetFullPath(Path.Combine(destRoot, string.Join(Path.DirectorySeparatorChar, rel.Split('/').Select(SafeName))));
+            // never write outside the destination ("zip slip")
+            if (!target.StartsWith(destRoot.TrimEnd('/') + "/", StringComparison.Ordinal) && !string.Equals(target, destRoot, StringComparison.Ordinal)) { refused?.Add(key); return; }
+            var parent = target == destRoot ? target : Path.GetDirectoryName(target)!;
+            if (!Posix.IsInside(parent, destRoot)) { refused?.Add(key); return; } // … and not through a link either
+            if (e.IsDirectory)
+            {
+                MakeDir(target);
+                if (ours.Contains(target)) ourDirs.Add((target, e));
+                return;
+            }
+            MakeDir(parent);
+            if (e is SharpCompress.Common.Tar.TarEntry && !string.IsNullOrEmpty(e.LinkTarget))
+            {
+                hardLinks ??= HardLinks(archive);
+                if (hardLinks.Contains(key))
+                {
+                    // stored as a copy: works on every drive, and nothing outside can be linked in
+                    var of = Clean(e.LinkTarget);
+                    if (landed.TryGetValue(of, out var file)) { if (Put(target, e, () => File.OpenRead(file)) is { } copy) landed[key] = copy; }
+                    else if (late.TryGetValue(of, out var more)) more.Add(target);
+                    else late[of] = new List<string> { target };
+                }
+                else if (!StaysInside(Posix.RealPath(parent), e.LinkTarget, Posix.RealPath(destRoot))) refused?.Add(key);
+                else if ((target = Free(target)) != null) { FileOps.LinkSafely(target, e.LinkTarget); written.Add(target); landed.Remove(key); }
+                return;
+            }
+            if (Put(target, e, open) is { } at) landed[key] = at;
+        }
+
+        void Each(Action<IEntry, Func<Stream>> use)
+        {
+            if (IsCompressedTar(archive))
+            {
+                using var reader = ReaderFactory.OpenReader(archive, new ReaderOptions());
+                while (reader.MoveToNextEntry()) use(reader.Entry, () => reader.OpenEntryStream());
+            }
+            else
+            {
+                using var arc = ArchiveFactory.OpenArchive(archive, new ReaderOptions());
+                foreach (var e in arc.Entries) use(e, () => e.OpenEntryStream());
             }
         }
-        else
-        {
-            using var arc = ArchiveFactory.OpenArchive(archive, new ReaderOptions());
-            foreach (var e in arc.Entries)
-                Write(Clean(e.Key), e.IsDirectory, e.IsEncrypted, () => e.OpenEntryStream());
-        }
+
+        Each(Write);
+        if (late.Count > 0)
+            Each((e, open) =>
+            {
+                if (e.IsDirectory || !string.IsNullOrEmpty(e.LinkTarget) || !late.Remove(Clean(e.Key), out var targets)) return;
+                string first = null;
+                foreach (var t in targets) { var from = first; first = Put(t, e, from == null ? open : () => File.OpenRead(from)) ?? first; }
+            });
+        refused?.AddRange(late.Values.SelectMany(x => x).Select(Path.GetFileName));
+        // folders last and from the inside out: writing into them changes their date
+        foreach (var (path, e) in ourDirs.OrderByDescending(d => d.path.Length))
+            try
+            {
+                if (ModeOf(e) is var mode && mode != 0) File.SetUnixFileMode(path, File.GetUnixFileMode(path) & (mode | (UnixFileMode)0b111_000_000));
+                if (e.LastModifiedTime is { } t) Directory.SetLastWriteTime(path, t);
+            }
+            catch { }
         // folders implied only by file paths
         foreach (var w in wanted.Where(dirs.Contains)) Directory.CreateDirectory(Path.Combine(destRoot, SafeName(w[(w.LastIndexOf('/') + 1)..])));
         return created.Where(p => File.Exists(p) || Directory.Exists(p)).ToList();
+    }
+
+    /// <summary>The Unix rights stored with an entry; 0 when the archive has none (made on Windows).</summary>
+    static UnixFileMode ModeOf(IEntry e)
+    {
+        long m = e switch
+        {
+            SharpCompress.Common.Tar.TarEntry t => t.Mode,
+            ZipEntry z => (z.Attrib ?? 0) >> 16,
+            SevenZipEntry s => (s.ExtendedAttrib ?? 0) >> 16,
+            RarEntry r when ((r.Attrib ?? 0) & 0xC000) != 0 => r.Attrib.Value, // packed on Unix: has the file type bits
+            _ => 0,
+        };
+        return (m & 0xF000) == 0xA000 ? 0 : (UnixFileMode)(m & 0b111_111_111);
+    }
+
+    /// <summary>The entries of a TAR that are hard links; SharpCompress doesn't tell them from symbolic links.</summary>
+    static HashSet<string> HardLinks(string archive)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        using var file = File.OpenRead(archive);
+        int magic = file.ReadByte();
+        file.Position = 0;
+        using Stream plain = magic switch
+        {
+            0x1F => new GZipStream(file, System.IO.Compression.CompressionMode.Decompress),
+            0xFD => new XZStream(file),
+            _ when IsCompressedTar(archive) => BZip2Stream.Create(file, SharpCompress.Compressors.CompressionMode.Decompress, true),
+            _ => file,
+        };
+        using var tar = new TarReader(plain);
+        try
+        {
+            while (tar.GetNextEntry() is { } e)
+                if (e.EntryType == TarEntryType.HardLink) found.Add(Clean(e.Name));
+        }
+        catch (InvalidDataException) { } // stricter than SharpCompress: no reason to give up the whole archive
+        return found;
+    }
+
+    /// <summary>
+    /// True when a link in the (real) folder <paramref name="parent"/> can't lead out of <paramref name="root"/>: relative, and going up
+    /// only at its start, because "other/.." may be anywhere when "other" is a link itself.
+    /// </summary>
+    static bool StaysInside(string parent, string target, string root)
+    {
+        if (parent == null || target.StartsWith('/')) return false;
+        bool down = false;
+        foreach (var part in target.Split('/'))
+        {
+            if (part is "" or ".") continue;
+            if (part != "..") { down = true; continue; }
+            if (down || parent == null) return false;
+            parent = Path.GetDirectoryName(parent);
+        }
+        return parent != null && (parent == root || parent.StartsWith(root.TrimEnd('/') + "/", StringComparison.Ordinal));
     }
 
     /// <summary>Extract items to a fresh temp folder (for opening, dragging out, copying, previewing).</summary>
@@ -224,8 +360,7 @@ public static class Archives
     {
         var list = urls.ToList();
         var (a, _) = Parse(list[0]);
-        var dir = Path.Combine(Path.GetTempPath(), "Orbit", "extract", Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(dir);
+        var dir = PrivateTemp.NewFolder("extract");
         return Extract(a, list.Select(u => Parse(u).inner), dir);
     }
 
@@ -238,26 +373,34 @@ public static class Archives
     // ---------------------------------------------------------------------
     // Creating ZIPs
     // ---------------------------------------------------------------------
-    public static string CompressToZip(IReadOnlyList<string> paths, string zipPath)
+    public static string CompressToZip(IReadOnlyList<string> paths, string zipPath, List<string> skipped = null)
+    {
+        var temporary = zipPath + ".orbit-part";
+        try
+        {
+            CompressInto(paths, temporary, skipped);
+            File.Move(temporary, zipPath);
+            return zipPath;
+        }
+        catch { try { File.Delete(temporary); } catch { } throw; }
+    }
+
+    static void CompressInto(IReadOnlyList<string> paths, string zipPath, List<string> skipped)
     {
         using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
-        foreach (var p in paths)
+        foreach (var p in paths) Add(p.TrimEnd('/'), Path.GetFileName(p.TrimEnd('/')), new List<string>());
+
+        void Add(string path, string name, List<string> parents)
         {
-            if (Directory.Exists(p))
-            {
-                var root = Path.GetFileName(p.TrimEnd('/'));
-                var baseDir = Path.GetDirectoryName(p.TrimEnd('/'))!;
-                bool any = false;
-                foreach (var f in Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories))
-                {
-                    zip.CreateEntryFromFile(f, Path.GetRelativePath(baseDir, f), CompressionLevel.Optimal);
-                    any = true;
-                }
-                if (!any) zip.CreateEntry(root + "/");
-            }
-            else if (File.Exists(p))
-                zip.CreateEntryFromFile(p, Path.GetFileName(p), CompressionLevel.Optimal);
+            // links are followed; broken ones, loops and special files can't be stored
+            var real = Posix.RealPath(path);
+            if (real == null || Posix.IsSpecialFile(real) || parents.Contains(real)) { skipped?.Add(path); return; }
+            if (!Directory.Exists(path)) { zip.CreateEntryFromFile(path, name, CompressionLevel.Optimal); return; }
+            var inside = Directory.EnumerateFileSystemEntries(path).ToList();
+            if (inside.Count == 0) { zip.CreateEntry(name + "/"); return; }
+            parents.Add(real);
+            foreach (var e in inside) Add(e, name + "/" + Path.GetFileName(e), parents);
+            parents.RemoveAt(parents.Count - 1);
         }
-        return zipPath;
     }
 }

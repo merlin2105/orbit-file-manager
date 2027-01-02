@@ -37,10 +37,16 @@ public partial class MainWindow
             return;
         }
 
+        if (Posix.IsInside(left, right) || Posix.IsInside(right, left))
+        {
+            Toast(Loc.T("One of these folders is inside the other, so they can't be compared."));
+            return;
+        }
+
         ClearFolderComparison();
         using var cancellation = new CancellationTokenSource();
         folderComparison = cancellation;
-        var activity = BeginFileActivity(Loc.T("Comparing folders…"), $"{Display(left)} ↔ {Display(right)}");
+        var activity = BeginFileActivity(Loc.T("Comparing folders…"), $"{Display(left)} ↔ {Display(right)}", changesFiles: false);
         activity.SetCancel(() => cancellation.Cancel());
         try
         {
@@ -340,7 +346,7 @@ public partial class MainWindow
                     Toast(string.Format(Loc.T("Synced {0} item(s)"), done));
                 }
                 LoadCurrent(keepSelection: true);
-                if (splitPath != null && Same(splitPath, right)) LoadSplit();
+                if (splitPath != null && Same(splitPath, right)) LoadSplit(keepSelection: true);
                 ClearFolderComparison();
                 cts.Dispose();
             });

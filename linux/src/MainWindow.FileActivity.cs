@@ -19,7 +19,7 @@ public partial class MainWindow
     StackPanel fileOperationsRows;
     Button fileOperationsClearBtn;
 
-    internal FileActivity BeginFileActivity(string localizedLabel, string details = null) => new(this, localizedLabel, details);
+    internal FileActivity BeginFileActivity(string localizedLabel, string details = null, bool changesFiles = true) => new(this, localizedLabel, details, changesFiles);
 
     void ShowFileOperations(object sender, RoutedEventArgs e)
     {
@@ -137,6 +137,8 @@ public partial class MainWindow
         readonly StackPanel row;
         readonly TextBlock percent;
         readonly ProgressBar bar;
+        TextBlock cardStatus;
+        ProgressBar cardBar;
         bool closed;
         readonly string label;
         readonly string details;
@@ -157,8 +159,13 @@ public partial class MainWindow
         static readonly IBrush ErrorBorderBrush = new SolidColorBrush(Color.Parse("#77F38BA8"));
         static readonly IBrush WarnBrush = new SolidColorBrush(Color.Parse("#E5A000"));
 
-        internal FileActivity(MainWindow owner, string label, string details)
+        /// <summary>Running operations of all windows that quitting would stop midway.</summary>
+        internal static readonly List<FileActivity> Working = new();
+        internal string Label => label;
+
+        internal FileActivity(MainWindow owner, string label, string details, bool changesFiles)
         {
+            if (changesFiles) Working.Add(this);
             this.owner = owner;
             this.label = label;
             this.details = details;
@@ -254,11 +261,7 @@ public partial class MainWindow
             var body = new StackPanel { Spacing = 7 };
             var top = new DockPanel();
 
-            var statusText = running
-                ? (cancelling ? Loc.T("Stopping…")
-                    : paused ? (progress.HasValue ? $"{Loc.T("Paused")}  ·  {progress.Value:N0} %" : Loc.T("Paused"))
-                    : progress.HasValue ? $"{progress.Value:N0} %{(speed != null ? "  ·  " + speed : "")}" : Loc.T("In progress"))
-                : $"{resultText}  ·  {finishedAt.ToString("t", CultureInfo.CurrentCulture)}";
+            var statusText = running ? RunningText() : $"{resultText}  ·  {finishedAt.ToString("t", CultureInfo.CurrentCulture)}";
 
             var status = new TextBlock
             {
@@ -268,6 +271,7 @@ public partial class MainWindow
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(10, 0, 0, 0),
             };
+            cardStatus = running ? status : null;
             if (isError) status.Foreground = ErrorBrush;
             else if (isCancelled || (running && paused)) status.Foreground = WarnBrush;
             else status.Brush(TextBlock.ForegroundProperty, running ? "AccentBrush" : "MutedBrush");
@@ -293,7 +297,7 @@ public partial class MainWindow
 
             if (running)
             {
-                var cardBar = new ProgressBar
+                cardBar = new ProgressBar
                 {
                     Height = 4,
                     CornerRadius = new CornerRadius(2),
@@ -354,7 +358,7 @@ public partial class MainWindow
                 openBtn.Padding = new Thickness(12, 4);
                 openBtn.Click += (_, _) =>
                 {
-                    if (MainWindow.SafeDirExists(targetPath)) owner.Navigate(targetPath);
+                    if (MainWindow.LocationExists(targetPath)) owner.Navigate(targetPath);
                     else if (System.IO.File.Exists(targetPath)) owner.ShowInOrbit(targetPath);
                     else owner.Toast(Loc.T("Folder not found"));
                 };
@@ -375,8 +379,14 @@ public partial class MainWindow
             bar.IsIndeterminate = !value.HasValue && !paused;
             if (value is double p) bar.Value = Math.Clamp(p, 0, 100);
             UpdateSidebarStatus();
-            owner.RefreshFileOperations();
+            // only the numbers: rebuilding the cards several times a second would swap their buttons under the mouse
+            if (cardStatus != null) cardStatus.Text = RunningText();
+            if (cardBar != null) { cardBar.IsIndeterminate = !value.HasValue && !paused; cardBar.Value = Math.Clamp(value ?? 0, 0, 100); }
         });
+
+        string RunningText() => cancelling ? Loc.T("Stopping…")
+            : paused ? (progress.HasValue ? $"{Loc.T("Paused")}  ·  {progress.Value:N0} %" : Loc.T("Paused"))
+            : progress.HasValue ? $"{progress.Value:N0} %{(speed != null ? "  ·  " + speed : "")}" : Loc.T("In progress");
 
         public void Dispose() => Finish(null);
 
@@ -385,6 +395,7 @@ public partial class MainWindow
             if (closed) return;
             closed = true;
             owner.runningFileActivities.Remove(this);
+            Working.Remove(this);
             if (result != null)
             {
                 resultText = result;
