@@ -1203,7 +1203,7 @@ public partial class MainWindow
         S.Dropzone.RemoveAll(IsGone);
         foreach (var p in S.Dropzone)
         {
-            var f = FileItem.TryFromPath(p);
+            var f = SafeDirExists(SafeParent(p)) ? FileItem.TryFromPath(p) : null;
             if (f != null) DropItems.Add(f);
         }
         UpdateDropzoneChrome();
@@ -1213,13 +1213,14 @@ public partial class MainWindow
     void RefreshDropzone()
     {
         foreach (var p in S.Dropzone)
-            if (!DropItems.Any(f => Same(f.FullPath, p)) && FileItem.TryFromPath(p) is { } f) DropItems.Add(f);
+            if (!DropItems.Any(f => Same(f.FullPath, p)) && SafeDirExists(SafeParent(p)) && FileItem.TryFromPath(p) is { } f) DropItems.Add(f);
         UpdateDropzoneChrome();
     }
 
     /// <summary>Deleted or moved for good. When its folder is missing or empty as well, the drive may just not be connected.</summary>
     static bool IsGone(string p)
     {
+        if (SafeParent(p) is { } at && global::Orbit.Drives.FolderExists(at) == null) return false; // its drive doesn't answer
         if (File.Exists(p) || Directory.Exists(p)) return false;
         try { return SafeParent(p) is { } dir && Directory.EnumerateFileSystemEntries(dir).Any(); } catch { return false; }
     }

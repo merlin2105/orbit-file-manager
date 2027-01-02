@@ -50,6 +50,17 @@ public static class Posix
         finally { free(p); }
     }
 
+    [DllImport("libc", EntryPoint = "ioctl", SetLastError = true)]
+    static extern int ioctl_call(Microsoft.Win32.SafeHandles.SafeFileHandle fd, ulong request, Microsoft.Win32.SafeHandles.SafeFileHandle source);
+
+    /// <summary>Lets the empty file <paramref name="target"/> share the data of <paramref name="source"/> (Btrfs, XFS, bcachefs…): done at once and
+    /// without using space. False when the drive can't do that, or the files are on different drives.</summary>
+    public static bool TryClone(Microsoft.Win32.SafeHandles.SafeFileHandle source, Microsoft.Win32.SafeHandles.SafeFileHandle target)
+    {
+        const ulong Ficlone = 0x40049409;
+        try { return ioctl_call(target, Ficlone, source) == 0; } catch (EntryPointNotFoundException) { return false; }
+    }
+
     [DllImport("libc", EntryPoint = "rename", SetLastError = true)]
     static extern int rename_call(string from, string to);
 

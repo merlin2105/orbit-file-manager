@@ -133,6 +133,16 @@ public sealed class FileItem : ObservableObject
     public bool IsGroupHeader { get; private set; }
     public string GroupKey { get; private set; }
     public int GroupCount { get; private set; }
+    /// <summary>Takes over the count of a newly made header for the same group; false when more than that changed.</summary>
+    internal bool UpdateHeader(FileItem fresh)
+    {
+        if (Name != fresh.Name || IsGroupCollapsed != fresh.IsGroupCollapsed) return false;
+        if (GroupCount == fresh.GroupCount) return true;
+        GroupCount = fresh.GroupCount;
+        OnChanged(nameof(GroupCount));
+        OnChanged(nameof(GroupCountText));
+        return true;
+    }
     public bool IsGroupCollapsed { get; private set; }
     public string GroupChevron => IsGroupCollapsed ? "\ue76c" : "\ue70d";
     public string GroupCountText => $"({GroupCount})";

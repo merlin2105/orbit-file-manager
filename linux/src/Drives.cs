@@ -13,12 +13,39 @@ public static class Drives
 {
     public sealed record Drive(string Mount, string Name, string Label, string Device, string Fs, bool Removable, bool Optical, bool Network, long Free, long Total);
 
+    /// <summary>The total size of a network drive that doesn't answer.</summary>
+    public const long NoAnswer = -1;
+
     static readonly HashSet<string> RealFs = new(StringComparer.Ordinal)
     {
         "ext2", "ext3", "ext4", "btrfs", "xfs", "vfat", "msdos", "exfat", "ntfs", "ntfs3", "fuseblk", "iso9660", "udf", "f2fs", "jfs",
         "reiserfs", "zfs", "bcachefs", "hfsplus", "apfs", "nilfs2"
     };
     static readonly HashSet<string> NetFs = new(StringComparer.Ordinal) { "nfs", "nfs4", "cifs", "smb3", "fuse.sshfs", "fuse.rclone", "9p", "virtiofs" };
+
+    // ---------- drives that don't answer ----------
+    // Asking a network drive whose server is gone blocks for minutes, or for good. So a question gets its own thread and a
+    // second to answer; until the first one is through, nobody else waits for that drive.
+    static readonly List<(string Root, Task Question)> silent = new();
+
+    static bool Ask<T>(string path, Func<T> question, out T answer)
+    {
+        answer = default;
+        lock (silent)
+        {
+            silent.RemoveAll(s => s.Question.IsCompleted);
+            if (silent.Any(s => SearchIndex.IsUnder(path, s.Root))) return false;
+        }
+        var t = Task.Factory.StartNew(question, TaskCreationOptions.LongRunning);
+        if (t.Wait(1000)) { answer = t.Result; return true; }
+        var mount = RecycleBin.MountOf(path);
+        bool net = RecycleBin.Mounts().Any(m => m.Mount == mount && (NetFs.Contains(m.Fs) || m.Fs.StartsWith("fuse.", StringComparison.Ordinal)));
+        lock (silent) silent.Add((net ? mount : path, t)); // (a link on a local drive may lead to the one that hangs)
+        return false;
+    }
+
+    /// <summary>Whether a folder exists; null when its drive doesn't answer.</summary>
+    public static bool? FolderExists(string path) => Ask(path, () => Directory.Exists(path), out var there) ? there : null;
 
     public static List<Drive> List()
     {
@@ -34,7 +61,10 @@ public static class Drives
             // btrfs subvolumes and bind mounts show the same device several times: keep the shortest mount point
             if (!net && byDevice.TryGetValue(source, out var prev) && prev.Mount.Length <= mount.Length) continue;
             long free = 0, total = 0;
-            try { var di = new DriveInfo(mount); free = di.AvailableFreeSpace; total = di.TotalSize; } catch { }
+            (long, long) Space() { try { var di = new DriveInfo(mount); return (di.AvailableFreeSpace, di.TotalSize); } catch { return (0, 0); } }
+            if (!net) (free, total) = Space();
+            else if (Ask(mount, Space, out var space)) (free, total) = space;
+            else total = NoAnswer;
             var dev = source;
             try { var real = new FileInfo(source).ResolveLinkTarget(true); if (real != null) dev = real.FullName; } catch { }
             labels.TryGetValue(dev, out var label);
@@ -61,6 +91,33 @@ public static class Drives
 
     /// <summary>Volumes nothing has mounted yet, on plugged-in and internal disks alike. Their Mount is the device path until <see cref="Mount"/> is called.</summary>
     public static async Task<List<Drive>> Unmounted()
+    {
+        // starting lsblk every few seconds is wasteful: only when disks or mounts changed, and now and then for new labels
+        var state = DiskState();
+        var last = unmounted;
+        if (last != null && last.State == state && Environment.TickCount64 - last.At < 60_000) return last.List;
+        var list = await ListUnmounted();
+        unmounted = new(state, Environment.TickCount64, list);
+        return list;
+    }
+
+    sealed record Known(string State, long At, List<Drive> List);
+    static Known unmounted;
+
+    static string DiskState()
+    {
+        var sb = new System.Text.StringBuilder();
+        try
+        {
+            sb.Append(File.ReadAllText("/proc/partitions"));
+            foreach (var d in Directory.GetDirectories("/sys/block", "sr*")) sb.Append(File.ReadAllText(d + "/size")); // a disc was put in
+            foreach (var m in RecycleBin.Mounts()) if (m.Device.StartsWith("/dev/", StringComparison.Ordinal)) sb.Append(m.Device).Append(' ').Append(m.Mount).Append('\n');
+        }
+        catch { }
+        return sb.ToString();
+    }
+
+    static async Task<List<Drive>> ListUnmounted()
     {
         var result = new List<Drive>();
         if (IconService.Which("lsblk") == null || IconService.Which("udisksctl") == null) return result;

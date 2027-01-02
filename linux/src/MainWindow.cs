@@ -34,6 +34,29 @@ public sealed class BulkCollection<T> : ObservableCollection<T>
         OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
         OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
     }
+
+    /// <summary>Takes items out and puts new ones in until the list matches <paramref name="rows"/>, so everything else stays as
+    /// it is on screen. False, and nothing done, when that would be too many steps or the order changed.</summary>
+    public bool TryUpdate(IReadOnlyList<T> rows, int maxSteps = 30)
+    {
+        var wanted = new HashSet<T>(rows);
+        var have = new HashSet<T>(Items);
+        var gone = new List<int>();
+        int at = 0, added = 0;
+        for (int i = 0; i < Count; i++)
+        {
+            if (!wanted.Contains(Items[i])) { gone.Add(i); continue; }
+            while (at < rows.Count && !have.Contains(rows[at])) { at++; added++; }
+            if (at >= rows.Count || !ReferenceEquals(rows[at], Items[i])) return false;
+            at++;
+        }
+        added += rows.Count - at;
+        if (gone.Count + added > maxSteps) return false;
+        for (int i = gone.Count - 1; i >= 0; i--) RemoveAt(gone[i]);
+        for (int i = 0; i < rows.Count; i++)
+            if (i >= Count || !ReferenceEquals(Items[i], rows[i])) Insert(i, rows[i]);
+        return true;
+    }
 }
 
 public partial class MainWindow : Window
@@ -169,7 +192,7 @@ public partial class MainWindow : Window
         bool fromArgs = paths.Count > 0;
         if (!fromArgs && S.RestoreTabs)
             foreach (var p in S.OpenTabs)
-                if (IsTag(p) || SafeDirExists(p)) paths.Add(p);
+                if (IsTag(p) || MayExist(p)) paths.Add(p);
         if (paths.Count == 0) paths.Add(Home);
         foreach (var p in paths) Tabs.Add(new TabState { Path = Norm(p) });
         startTab = Tabs[fromArgs ? 0 : Math.Clamp(S.ActiveTab, 0, Tabs.Count - 1)];
@@ -364,10 +387,12 @@ public partial class MainWindow : Window
     /// <summary>A virtual list of real files rather than a folder: a tag view, smart folder, or the Trash.</summary>
     static bool IsTag(string p) => p != null && (p.StartsWith("tag:", StringComparison.Ordinal) || IsSmart(p) || RecycleBin.Is(p));
     static bool Same(string a, string b) => string.Equals(a, b, StringComparison.Ordinal);
-    static bool SafeDirExists(string p) { try { return !string.IsNullOrWhiteSpace(p) && Directory.Exists(p); } catch { return false; } }
+    static bool SafeDirExists(string p) => !string.IsNullOrWhiteSpace(p) && global::Orbit.Drives.FolderExists(p) == true;
+    /// <summary>The same, but true as well when the drive doesn't answer and nobody can tell.</summary>
+    static bool MayExist(string p) => !string.IsNullOrWhiteSpace(p) && global::Orbit.Drives.FolderExists(p) != false;
 
     static bool IsRemote(string p) => Sftp.IsSftp(p);
-    static bool LocationExists(string p) => IsTag(p) || IsRemote(p) || Archives.IsArc(p) || global::Orbit.Drives.IsOrbitRcloneMount(p) || SafeDirExists(p);
+    static bool LocationExists(string p) => IsTag(p) || IsRemote(p) || Archives.IsArc(p) || global::Orbit.Drives.IsOrbitRcloneMount(p) || MayExist(p);
 
     static string Norm(string p)
     {
@@ -450,7 +475,7 @@ public partial class MainWindow : Window
         Add(Loc.T("Videos"), "", Xdg.UserDir("VIDEOS", "Videos"));
         Places.Add(new SideItem { Name = Loc.T("Trash"), Glyph = "", Path = RecycleBin.Path, Kind = "recycle", ToolTipText = Loc.T("Restore or permanently delete items; drop files here to delete them") });
         foreach (var p in S.CustomPlaces)
-            if (SafeDirExists(p)) Places.Add(new SideItem { Name = Display(p), Glyph = "", Path = Norm(p), Kind = "pinned", ToolTipText = p });
+            if (MayExist(p)) Places.Add(new SideItem { Name = Display(p), Glyph = "", Path = Norm(p), Kind = "pinned", ToolTipText = p });
         ApplyPlacesOrder();
     }
 
@@ -568,6 +593,7 @@ public partial class MainWindow : Window
             for (int i = 0; i < list.Count && i < Drives.Count; i++)
             {
                 if (Drives[i].Kind == "unmounted") { Drives[i].Detail = Fmt.Size(list[i].Total); continue; }
+                if (list[i].Total == global::Orbit.Drives.NoAnswer) { Drives[i].Detail = Drives[i].ToolTipText = Loc.T("not responding"); Drives[i].Usage = 0; continue; }
                 Drives[i].Detail = Fmt.Size(list[i].Free) + " " + Loc.T("free");
                 double used = list[i].Total > 0 ? 1.0 - (double)list[i].Free / list[i].Total : 0;
                 Drives[i].Usage = used;
@@ -893,6 +919,7 @@ public partial class MainWindow : Window
             infoKey = null;
         }
         int ver = ++loadVersion;
+        fsNotBefore = 0;
         string path = current.Path;
         loadCts?.Cancel();
         var currentLoadCts = new CancellationTokenSource();
@@ -1187,9 +1214,24 @@ public partial class MainWindow : Window
         refreshAfterRename = false;
         var rows = Sorted(items.Where(FilterItem));
         if (S.ViewMode == "tree") view.ReplaceAll(rows); // the tree has its own rows
+        else if (UpdateRows(rows)) { if (ActiveList.SelectedItems.Count == 1) anchorIndex = ActiveList.SelectedIndex; }
         else Refill(ActiveList, () => view.ReplaceAll(rows));
         AfterViewChanged();
         ScheduleRecentExpiry();
+    }
+
+    /// <summary>Changes only the rows that differ; false when the list has to be filled again.</summary>
+    bool UpdateRows(IEnumerable<FileItem> rows)
+    {
+        var headers = view.Where(f => f.IsGroupHeader).ToDictionary(f => f.GroupKey, StringComparer.Ordinal);
+        var list = rows.ToList();
+        for (int i = 0; i < list.Count; i++)
+            if (list[i].IsGroupHeader && headers.TryGetValue(list[i].GroupKey, out var old))
+            {
+                if (!old.UpdateHeader(list[i])) return false;
+                list[i] = old;
+            }
+        return view.TryUpdate(list);
     }
 
     bool refilling;
@@ -1205,7 +1247,20 @@ public partial class MainWindow : Window
             list.UnselectAll();
             fill();
             if (keep.Count > 0)
-                foreach (var f in ((IEnumerable<FileItem>)list.ItemsSource).Where(f => !f.IsGroupHeader && keep.Contains(f.FullPath)).ToList()) list.SelectedItems.Add(f);
+            {
+                // by position: adding to SelectedItems searches the whole list each time
+                list.Selection.BeginBatchUpdate();
+                try
+                {
+                    int i = 0;
+                    foreach (var f in (IEnumerable<FileItem>)list.ItemsSource)
+                    {
+                        if (!f.IsGroupHeader && keep.Contains(f.FullPath)) list.Selection.Select(i);
+                        i++;
+                    }
+                }
+                finally { list.Selection.EndBatchUpdate(); }
+            }
         }
         finally { refilling = nested; }
         if (nested) return;
@@ -1489,9 +1544,15 @@ public partial class MainWindow : Window
         try { w.EnableRaisingEvents = false; w.Dispose(); } catch { }
     }
 
+    long fsNotBefore;
+
     void FlushFsEvents()
     {
-        if (current == null || loading || (fsEvents.IsEmpty && !reloadAfterRename && !refreshAfterRename) || Renaming) return;
+        if (current == null || loading || (fsEvents.IsEmpty && !reloadAfterRename && !refreshAfterRename) || Renaming || Environment.TickCount64 < fsNotBefore) return;
+        // in a large folder updating takes its time: then less often, so the window stays usable while files pour in
+        long began = Environment.TickCount64;
+        int version = loadVersion; // another folder starts without a wait
+        Dispatcher.UIThread.Post(() => { if (version == loadVersion) fsNotBefore = Environment.TickCount64 + Math.Min(1000, 4 * (Environment.TickCount64 - began)); }, DispatcherPriority.Background);
         if (reloadAfterRename) { LoadCurrent(keepSelection: true); return; }
         if (refreshAfterRename) { RefreshView(); UpdateStatus(); }
         var paths = new HashSet<string>(StringComparer.Ordinal);
@@ -1504,8 +1565,8 @@ public partial class MainWindow : Window
         }
         if (overflow || paths.Count > 400)
         {
-            if (!SafeDirExists(current.Path)) GoToExistingParent();
-            else LoadCurrent(keepSelection: true);
+            if (!MayExist(current.Path)) GoToExistingParent();
+            else { LoadCurrent(keepSelection: true); fsNotBefore = began + 1000; }
             return;
         }
         if (paths.Count == 0) return;
@@ -1513,6 +1574,7 @@ public partial class MainWindow : Window
         bool needRefresh = false;
         bool useGroups = Grouping.Active(S.GroupBy);
         bool useRecent = CanShowRecentAdded();
+        bool atOnce = useGroups || useRecent || paths.Count > 30; // many single steps take longer than one refresh
         var recentCutoff = useRecent ? Grouping.RecentAddedCutoff(DateTime.Now) : DateTime.MaxValue;
 
         foreach (var p in paths)
@@ -1539,7 +1601,7 @@ public partial class MainWindow : Window
                 {
                     items.Remove(existing);
                     index.Remove(p);
-                    if (useGroups || useRecent) needRefresh = true;
+                    if (atOnce) needRefresh = true;
                     else view.Remove(existing);
                 }
                 continue;
@@ -1559,7 +1621,7 @@ public partial class MainWindow : Window
                 bool nowRecent = useRecent && Grouping.IsRecentAdded(existing, recentCutoff);
                 if (wasVisible != nowVisible)
                 {
-                    if (useGroups || useRecent) needRefresh = true;
+                    if (atOnce) needRefresh = true;
                     else if (wasVisible) view.Remove(existing);
                     else InsertSorted(existing);
                 }
@@ -1579,7 +1641,7 @@ public partial class MainWindow : Window
                 index[fresh.FullPath] = fresh;
                 if (FilterItem(fresh))
                 {
-                    if (useGroups || useRecent) needRefresh = true;
+                    if (atOnce) needRefresh = true;
                     else InsertSorted(fresh);
                 }
             }
@@ -1593,7 +1655,7 @@ public partial class MainWindow : Window
     void GoToExistingParent()
     {
         var p = current.Path;
-        while (p != null && !SafeDirExists(p)) p = ParentOf(p);
+        while (p != null && !MayExist(p)) p = ParentOf(p);
         Navigate(p ?? Home);
         Toast(Loc.T("The folder you were in was removed or renamed."));
     }

@@ -29,6 +29,7 @@ public static class Loc
         ["Still running – quitting stops it midway:"] = "Läuft noch – Beenden bricht es mittendrin ab:",
         ["{0} changed file(s) on cloud drives are not uploaded yet. The upload only continues the next time the drive is connected in Orbit."] = "{0} geänderte Datei(en) auf Cloud-Laufwerken sind noch nicht hochgeladen. Das Hochladen geht erst weiter, wenn das Laufwerk das nächste Mal in Orbit verbunden wird.",
         ["Quit anyway"] = "Trotzdem beenden",
+        ["not responding"] = "antwortet nicht",
         ["Keep running"] = "Weiterlaufen lassen",
         ["The language changes the next time Orbit starts."] = "Die Sprache wechselt beim nächsten Start von Orbit.",
         ["Unsaved changes"] = "Nicht gespeicherte Änderungen",

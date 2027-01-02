@@ -549,9 +549,12 @@ public static class FileOps
                 using (var i = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1 << 20))
                 using (var o = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
                 {
-                    var buf = new byte[1 << 20];
+                    long whole = i.Length;
+                    bool cloned = whole > 0 && Posix.TryClone(i.SafeFileHandle, o.SafeFileHandle);
+                    if (cloned) Interlocked.Add(ref job.DoneBytes, whole);
+                    var buf = cloned ? null : new byte[1 << 20];
                     int n;
-                    while ((n = i.Read(buf, 0, buf.Length)) > 0)
+                    while (!cloned && (n = i.Read(buf, 0, buf.Length)) > 0)
                     {
                         job.PauseGate.Wait(ct);
                         ct.ThrowIfCancellationRequested();

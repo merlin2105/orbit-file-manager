@@ -94,6 +94,7 @@ public partial class MainWindow
         log("  -- new files while a folder loads");
         var race = Dir("race");
         bool all = true;
+        string late = "";
         for (int i = 0; i < 25; i++)
         {
             var d = Dir("race", i.ToString("00"));
@@ -101,9 +102,12 @@ public partial class MainWindow
             Navigate(d);
             var t = Task.Run(async () => { for (int k = 0; k < 12; k++) { File.WriteAllText($"{d}/late{k}", ""); await Task.Delay(2); } });
             await t;
-            all &= await Until(() => items.Count == 212, 1500);
+            var wait = Stopwatch.StartNew();
+            bool came = await Until(() => items.Count == 212, 1500);
+            if (!came) late += await Until(() => items.Count == 212, 4000) ? $" {i}: after {wait.ElapsedMilliseconds} ms" : $" {i}: {212 - items.Count} missing";
+            all &= came;
         }
-        Check(all, "every file that appears during loading shows up");
+        Check(all, "every file that appears during loading shows up" + late);
 
         log("  -- grid keys across groups");
         var g = Dir("grid");

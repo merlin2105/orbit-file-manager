@@ -315,6 +315,7 @@ public partial class MainWindow
                         break;
                     case "toast": Toast(arg); break;
                     case "safetytest": await RunSafetyTest(arg, Log); break;
+                    case "speedtest": await RunSpeedTest(arg, Log); break;
                     case "filestest": await RunFilesTest(arg, Log); break;
                     case "viewstest": await RunViewsTest(arg, Log); break;
                     case "indextest": await RunIndexTest(arg, Log); break;

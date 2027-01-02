@@ -131,13 +131,14 @@ public class OrbitWindow : Window
         frame = new Border { BorderThickness = new Thickness(1) };
         frame.Bind(Border.BorderBrushProperty, frame.GetResourceObservable("LineBrush"));
         Content = frame;
-        this.Bind(BackgroundProperty, this.GetResourceObservable("ContentBg"));
+        background = this.Bind(BackgroundProperty, this.GetResourceObservable("ContentBg"));
         ApplyGlass();
         Themes.Changed += ApplyGlass;
         Closed += (_, _) => Themes.Changed -= ApplyGlass;
     }
 
     Border floatBack;
+    readonly IDisposable background;
 
     /// <summary>Shows this window as a floating card: rounded corners, a soft shadow drawn in a transparent margin,
     /// and grips on every edge and corner to resize it. The sizes are those of the card itself.</summary>
@@ -198,6 +199,7 @@ public class OrbitWindow : Window
         PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty) Shape(); };
         Content = null;
         Content = new Panel { Children = { floatBack, frame, shine, grips } };
+        background.Dispose(); // otherwise a theme change would paint the margin again
         Background = Brushes.Transparent;
         ApplyGlass();
     }
