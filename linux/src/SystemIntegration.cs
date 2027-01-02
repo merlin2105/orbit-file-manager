@@ -55,6 +55,8 @@ static class SystemIntegration
             EnsurePortalConf(true);
             RunOut("xdg-mime", "default", DesktopId, "inode/directory");
             RunQuiet("update-desktop-database", Path.Combine(DataHome, "applications"));
+            // a session bus that started before this folder existed only sees the new services after a reload
+            RunQuiet("dbus-send", "--session", "--print-reply", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.ReloadConfig");
             RestartPortal();
             return (true, null);
         }

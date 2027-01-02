@@ -129,12 +129,19 @@ public partial class MainWindow
         if (target != null) target.ShowFromUris(uris);
     }
 
-    /// <summary>Brings the hidden window back and goes to the folder a later launch asked for.</summary>
-    internal void ShowFromBackground(string path)
+    /// <summary>Un-minimises the window and puts it in front of the other apps.</summary>
+    async Task BringToFront()
     {
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
+        await KWinRaise.Raise(Title);
+    }
+
+    /// <summary>Brings the hidden window back and goes to the folder a later launch asked for.</summary>
+    internal async void ShowFromBackground(string path)
+    {
+        await BringToFront(); // before navigating: KWin finds the window by its title
         if (string.IsNullOrWhiteSpace(path)) return;
         try
         {

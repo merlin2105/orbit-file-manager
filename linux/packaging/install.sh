@@ -27,6 +27,10 @@ if [ "${1:-}" = "--default" ]; then
   printf '[portal]\nDBusName=org.freedesktop.impl.portal.desktop.orbit\nInterfaces=org.freedesktop.impl.portal.FileChooser;\nUseIn=KDE;GNOME;\n' > "$pdir/orbit.portal"
   [ -f "$cdir/portals.conf" ] || printf '[preferred]\ndefault=kde;gtk;\norg.freedesktop.impl.portal.FileChooser=orbit;\n' > "$cdir/portals.conf"
   printf '[D-BUS Service]\nName=org.freedesktop.impl.portal.desktop.orbit\nExec=%s --portal\n' "$dest/orbit" > "$sdir/org.freedesktop.impl.portal.desktop.orbit.service"
+  # "Show in folder" from other apps starts Orbit when it isn't running (same as the switch in Settings).
+  printf '[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=%s\n' "$dest/orbit" > "$sdir/org.freedesktop.FileManager1.service"
+  # a session bus that started before this folder existed only sees the new services after a reload
+  dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ReloadConfig >/dev/null 2>&1 || true
   systemctl --user restart xdg-desktop-portal 2>/dev/null || true
   echo "Orbit also answers file dialogs from portal apps (open/save)."
 fi

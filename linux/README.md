@@ -46,6 +46,7 @@ Everything Orbit needs is inside the download (no .NET to install). `./uninstall
 | Windows properties… | **System properties…** — your file manager's dialog via `org.freedesktop.FileManager1`. Orbit's own Properties adds a **Permissions** row; *Read-only* is the write permission and *Hidden* is the leading dot. |
 | Share sheet | **Share** › Send by email, Send to a phone (KDE Connect), Copy as links. |
 | Open with… | A list of installed apps (`.desktop` files) for that file type, with *Always use this app*. |
+| "Show in folder" from other apps | Selects the file in Orbit and brings its window to the front. On Wayland a minimised window can only be brought back on **KDE Plasma**; elsewhere the file is selected and you switch to Orbit yourself. |
 | Mica / acrylic | **Translucent window** asks the compositor for blur (KDE Plasma, Hyprland, picom…). |
 | Windows accent colour (System / Wallpaper theme) | pywal, then the **KDE Plasma** or **GNOME** accent colour and light/dark setting — updates live. |
 | SMB via Windows, WebDAV via WebClient | **GVfs** (`gio mount`), the same as your file manager; Orbit asks for the password and never saves it. Type `smb://server/share` or `\\server\share` in the path bar. |

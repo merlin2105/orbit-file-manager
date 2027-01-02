@@ -26,8 +26,7 @@ public partial class MainWindow
         else if (File.Exists(path)) Navigate(Path.GetDirectoryName(path), path);
         else { Toast(Loc.T("That item isn't there any more")); return; }
         // bring Orbit to the front so the result is actually visible
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        _ = BringToFront();
         ActiveList?.Focus();
     }
 
