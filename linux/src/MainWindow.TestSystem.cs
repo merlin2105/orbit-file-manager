@@ -106,7 +106,8 @@ public partial class MainWindow
         log("  -- drive usage bar");
         var side = new SideItem { Name = "t", Path = "/", Kind = "drive", Glyph = "", ShowUsage = true };
         ProgressBar bar = null;
-        for (int i = 0; i < 40 && bar == null; i++) // the periodic drive refresh may take it out again
+        driveTimer.Stop(); await Task.Delay(800); // its refresh would take the made-up drive out again
+        for (int i = 0; i < 40 && bar == null; i++)
         {
             if (!Drives.Contains(side)) Drives.Add(side);
             await Task.Delay(100);
@@ -118,6 +119,7 @@ public partial class MainWindow
         side.UsageCrit = false; await Task.Delay(100);
         Check(warn == "#ffe5a000" && crit == "#ffe5484d" && Colour() == null, $"the bar changes colour while it fills up ({warn}, {crit}, {Colour() ?? "gradient"})");
         Drives.Remove(side);
+        driveTimer.Start();
 
         log("  -- activity cards");
         int a = 0, b2 = 0;
